@@ -1,3 +1,4 @@
+
 // const express = require('express');
 // const mongoose = require('mongoose');
 // const path = require('path');
@@ -97,6 +98,12 @@
 // const materialReturnRoutes = require('./routes/Inventory/materialReturnRoutes');
 // const physicalVerificationRoutes = require('./routes/Inventory/psvRoutes');
 // const stockRoutes = require('./routes/Inventory/stockRoutes');
+
+// // 👇 NAYI LINES YAHAN ADD KI HAI 👇
+// const rmPurchaseRoutes = require('./routes/Inventory/rmPurchaseRoutes');
+// const materialIssueSlipRoutes = require('./routes/Inventory/materialIssueSlipRoutes');
+// const finishedGoodRoutes = require('./routes/Inventory/finishedGoodRoutes'); // 👈 Finished Good Import
+
 // const mrpRoutes = require('./routes/Production/mrpRoutes');
 // const workOrderRoutes = require('./routes/Production/workOrderRoutes');
 // const productionScheduleRoutes = require('./routes/Production/productionScheduleRoutes');
@@ -107,6 +114,9 @@
 // const dispatchRoutes = require('./routes/Dispatch/index');
 
 // const agencyRoutes = require('./routes/HR/agencyRoutes');
+
+// // 👇 NEW DAILY ATTENDANCE IMPORT 👇
+// const dailyAttendanceRoutes = require('./routes/HR/dailyAttendanceRoutes');
 
 
 // // Quality Routes
@@ -183,6 +193,9 @@
 // app.use('/api/employee-history', employeeHistoryRoutes);
 // app.use("/api/trainings", trainingRoutes);
 
+// // 👇 NEW DAILY ATTENDANCE MOUNT 👇
+// app.use('/api/daily-attendance', dailyAttendanceRoutes);
+
 // // CRM Routes
 // app.use('/api/costings', costingRoutes);
 // app.use('/api/customers', customerRoutes);
@@ -228,6 +241,12 @@
 // app.use('/api/warehouses', warehouseRoutes);
 // app.use('/api/miv', materialIssueRoutes);
 // app.use('/api/mrv', materialReturnRoutes);
+
+// // 👇 NAYI LINES YAHAN ADD KI HAI 👇
+// app.use('/api/rm-purchase', rmPurchaseRoutes);
+// app.use('/api/material-issue-slip', materialIssueSlipRoutes);
+// app.use('/api/finished-good', finishedGoodRoutes); // 👈 Finished Good Mount
+
 // app.use('/api/physical-verifications', physicalVerificationRoutes);
 // app.use('/api', stockRoutes);
 
@@ -279,7 +298,7 @@
 //       inventory: '/api/warehouses, /api/miv, /api/stock-ledger',
 //       quality: '/api/inspection-plans, /api/ncrs, /api/gauges',
 //       bom: '/api/boms',
-//       hr: '/api/employees, /api/leaves, /api/trainings'
+//       hr: '/api/employees, /api/leaves, /api/trainings, /api/daily-attendance'
 //     }
 //   });
 // });
@@ -524,13 +543,15 @@
 
 // module.exports = server;
 
+
+
+
 const express = require('express');
 const mongoose = require('mongoose');
 const path = require('path');
 const dotenv = require('dotenv');
 const cors = require('cors');
 
-// Load env vars
 dotenv.config();
 
 let cron;
@@ -542,16 +563,13 @@ try {
   cron = { schedule: () => console.log('Cron jobs disabled') };
 }
 
-// Import calibration cron (AFTER cron is defined)
 const { updateCalibrationStatus } = require('./jobs/calibrationCron');
 
 const connectDB = require('./config/database');
 const { setupSwagger } = require('./config/swagger');
 
-// Connect to database
 connectDB();
 
-// Import route files
 const shiftRoutes = require('./routes/HR/shiftRoutes');
 const regularizationRoutes = require('./routes/HR/regularizationRoutes');
 const holidayRoutes = require('./routes/HR/holidayRoutes');
@@ -606,7 +624,6 @@ const grnRoutes = require('./routes/Procurement/grnRoutes');
 const purchaseInvoiceRoutes = require('./routes/Procurement/purchaseInvoiceRoutes');
 const vendorPaymentRoutes = require('./routes/Procurement/vendorPaymentRoutes');
 
-// Phase 04 BOM Routes
 const routingRoutes = require('./routes/BOM/routingRoutes');
 const machineRoutes = require('./routes/BOM/machineRoutes');
 const processMasterRoutes = require('./routes/BOM/processMasterRoutes');
@@ -614,7 +631,6 @@ const bomRoutes = require('./routes/BOM/bomRoutes');
 const bomCostRoutes = require('./routes/BOM/bomCostRoutes');
 const bomRevisionRoutes = require('./routes/BOM/bomRevisionRoutes');
 
-// Other Module Routes
 const trainingRoutes = require("./routes/HR/trainingRoutes");
 const salesOrderRoutes = require('./routes/CRM/salesOrderRoutes');
 const invoiceRoutes = require('./routes/CRM/invoiceRoutes.js')
@@ -624,10 +640,9 @@ const materialReturnRoutes = require('./routes/Inventory/materialReturnRoutes');
 const physicalVerificationRoutes = require('./routes/Inventory/psvRoutes');
 const stockRoutes = require('./routes/Inventory/stockRoutes');
 
-// 👇 NAYI LINES YAHAN ADD KI HAI 👇
 const rmPurchaseRoutes = require('./routes/Inventory/rmPurchaseRoutes');
 const materialIssueSlipRoutes = require('./routes/Inventory/materialIssueSlipRoutes');
-const finishedGoodRoutes = require('./routes/Inventory/finishedGoodRoutes'); // 👈 Finished Good Import
+const finishedGoodRoutes = require('./routes/Inventory/finishedGoodRoutes');
 
 const mrpRoutes = require('./routes/Production/mrpRoutes');
 const workOrderRoutes = require('./routes/Production/workOrderRoutes');
@@ -639,12 +654,8 @@ const assemblyLineMaster = require('./routes/Assembly/assemblyLineRoutes');
 const dispatchRoutes = require('./routes/Dispatch/index');
 
 const agencyRoutes = require('./routes/HR/agencyRoutes');
-
-// 👇 NEW DAILY ATTENDANCE IMPORT 👇
 const dailyAttendanceRoutes = require('./routes/HR/dailyAttendanceRoutes');
 
-
-// Quality Routes
 const ncrRoutes = require('./routes/Quality/ncrRoutes');
 const capaRoutes = require('./routes/Quality/capaRoutes');
 const certificateRoutes = require('./routes/Quality/certificateRoutes');
@@ -653,28 +664,24 @@ const gaugeRoutes = require('./routes/Quality/gauges');
 const inspectionPlanRoutes = require('./routes/Quality/inspectionPlans');
 const inspectionRecordRoutes = require('./routes/Quality/inspectionRecords');
 
-// ⚠️ NOTE: The '[MRQ Queue] Queue error' you see in the terminal is likely coming 
-// from this import below. If you want to stop the error spam, you can comment out 
-// this line OR check the inTransitMonitor.js file for Redis/MRQ initialization.
+// 👇👇 ORDER FLOW MASTER ROUTES 👇👇
+const orderFlowRoutes = require('./routes/OrderFlow/orderFlowRoutes');
+
 require('./cron/dispatch/inTransitMonitor');
 
 const app = express();
 
-// Body parser
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
-// Enable CORS
 app.use(cors({
   origin: '*',
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization']
 }));
 
-// Static files
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
-// Setup Swagger
 setupSwagger(app);
 
 // =============================================================
@@ -683,14 +690,12 @@ setupSwagger(app);
 
 app.use('/api/contract-agencies', agencyRoutes);
 
-// Auth & User Management
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/roles', roleRoutes);
 app.use('/api/company', companyRoutes);
 app.use('/api/company-financial', companyFinancialRoutes);
 
-// HR Routes
 app.use('/api/employees', employeeRoutes);
 app.use('/api/departments', departmentRoutes);
 app.use('/api/designations', designationRoutes);
@@ -717,11 +722,8 @@ app.use('/api/appointment-letter', appointmentLetterRoutes);
 app.use('/api/employee-behavior', employeeBehaviorRoutes);
 app.use('/api/employee-history', employeeHistoryRoutes);
 app.use("/api/trainings", trainingRoutes);
-
-// 👇 NEW DAILY ATTENDANCE MOUNT 👇
 app.use('/api/daily-attendance', dailyAttendanceRoutes);
 
-// CRM Routes
 app.use('/api/costings', costingRoutes);
 app.use('/api/customers', customerRoutes);
 app.use('/api/dimension-weights', dimensionWeightRoutes);
@@ -741,9 +743,8 @@ app.use('/api/leads', leadRoutes);
 app.use('/api/lead-notifications', leadNotificationRoutes);
 app.use('/api/production', productionRoutes);
 app.use('/api/sales-orders', salesOrderRoutes);
-app.use('/api/invoices',invoiceRoutes);
+app.use('/api/invoices', invoiceRoutes);
 
-// Procurement Routes
 app.use('/api/purchase-requisitions', purchaseRequisitionRoutes);
 app.use('/api/rfqs', rfqRoutes);
 app.use('/api/purchase-orders', purchaseOrderRoutes);
@@ -751,49 +752,36 @@ app.use('/api/grns', grnRoutes);
 app.use('/api/purchase-invoices', purchaseInvoiceRoutes);
 app.use('/api/vendor-payments', vendorPaymentRoutes);
 
-// =============================================================
-// PHASE 04 - BOM & ROUTING ROUTES (CORRECT ORDER)
-// =============================================================
-// IMPORTANT: Put specific routes BEFORE generic :id routes
-app.use('/api/boms', bomRoutes);                    // Base BOM routes
-app.use('/api/boms', bomCostRoutes);                // BOM cost routes
-app.use('/api/boms/:id/revisions', bomRevisionRoutes);            // BOM revision routes (handles /:id/revisions, /:id/compare, etc.)
+app.use('/api/boms', bomRoutes);
+app.use('/api/boms', bomCostRoutes);
+app.use('/api/boms/:id/revisions', bomRevisionRoutes);
 app.use('/api/routings', routingRoutes);
 app.use('/api/machines', machineRoutes);
 app.use('/api/process-master', processMasterRoutes);
 
-// Inventory Routes
 app.use('/api/warehouses', warehouseRoutes);
 app.use('/api/miv', materialIssueRoutes);
 app.use('/api/mrv', materialReturnRoutes);
 
-// 👇 NAYI LINES YAHAN ADD KI HAI 👇
 app.use('/api/rm-purchase', rmPurchaseRoutes);
 app.use('/api/material-issue-slip', materialIssueSlipRoutes);
-app.use('/api/finished-good', finishedGoodRoutes); // 👈 Finished Good Mount
+app.use('/api/finished-good', finishedGoodRoutes);
 
 app.use('/api/physical-verifications', physicalVerificationRoutes);
 app.use('/api', stockRoutes);
 
-// Production Routes
 app.use('/api/mrp', mrpRoutes);
 app.use('/api/work-orders', workOrderRoutes);
 app.use('/api/production-schedule', productionScheduleRoutes);
 app.use('/api', oeeRoutes);
 
-// Masters
 app.use('/api/tool-master', toolMasterRoutes);
 
-// Assembly Routes
 app.use('/api/assembly-lines', assemblyLineMaster);
 app.use('/api/assembly', assemblyRoutes);
 
-// Dispatch Routes
 app.use('/api', dispatchRoutes);
 
-// =============================================================
-// QUALITY ROUTES
-// =============================================================
 app.use('/api/ncrs', ncrRoutes);
 app.use('/api/capas', capaRoutes);
 app.use('/api', certificateRoutes);
@@ -802,11 +790,13 @@ app.use('/api/gauges', gaugeRoutes);
 app.use('/api/inspection-plans', inspectionPlanRoutes);
 app.use('/api/inspection-records', inspectionRecordRoutes);
 
+// 👇👇 ORDER FLOW MASTER ROUTES 👇👇
+app.use('/api/order-flow', orderFlowRoutes);
+
 // =============================================================
 // DEFAULT ROUTES
 // =============================================================
 
-// Default route
 app.get('/', (req, res) => {
   res.json({
     success: true,
@@ -823,12 +813,12 @@ app.get('/', (req, res) => {
       inventory: '/api/warehouses, /api/miv, /api/stock-ledger',
       quality: '/api/inspection-plans, /api/ncrs, /api/gauges',
       bom: '/api/boms',
-      hr: '/api/employees, /api/leaves, /api/trainings, /api/daily-attendance'
+      hr: '/api/employees, /api/leaves, /api/trainings, /api/daily-attendance',
+      orderflow: '/api/order-flow'
     }
   });
 });
 
-// Health check
 app.get('/health', (req, res) => {
   res.json({
     success: true,
@@ -846,7 +836,6 @@ app.get('/health', (req, res) => {
 // =============================================================
 if (cron && typeof cron.schedule === 'function') {
   try {
-    // 1. Overdue Follow-up Notifications — daily at 8:00 AM IST
     cron.schedule('0 8 * * *', async () => {
       console.log('[CRON] Running overdue follow-up job:', new Date().toISOString());
       try {
@@ -857,12 +846,12 @@ if (cron && typeof cron.schedule === 'function') {
           next_follow_up_date: { $lt: new Date() },
           status: { $nin: ['Won', 'Lost', 'Junk'] },
         }).select('_id lead_id company_name assigned_to next_follow_up_date');
-        
+
         if (!overdueLeads.length) {
           console.log('[CRON] No overdue leads found');
           return;
         }
-        
+
         const notifications = overdueLeads.map(lead => ({
           type: 'OVERDUE_FOLLOWUP',
           title: 'Follow-up Overdue',
@@ -879,7 +868,6 @@ if (cron && typeof cron.schedule === 'function') {
       }
     }, { timezone: 'Asia/Kolkata' });
 
-    // 2. Gauge Calibration Status Update - daily at 1:00 AM
     cron.schedule('0 1 * * *', async () => {
       console.log('[CRON] Running gauge calibration status update:', new Date().toISOString());
       try {
@@ -890,7 +878,6 @@ if (cron && typeof cron.schedule === 'function') {
       }
     }, { timezone: 'Asia/Kolkata' });
 
-    // 3. Interview Reminders — every hour
     cron.schedule('0 * * * *', async () => {
       console.log('[CRON] Running interview reminders:', new Date().toISOString());
       try {
@@ -901,7 +888,6 @@ if (cron && typeof cron.schedule === 'function') {
       }
     });
 
-    // 4. Retry failed job postings — every 30 minutes
     cron.schedule('*/30 * * * *', async () => {
       console.log('[CRON] Running failed job postings retry:', new Date().toISOString());
       try {
@@ -912,7 +898,6 @@ if (cron && typeof cron.schedule === 'function') {
       }
     });
 
-    // 5. Policy renewal check — daily at 2:00 AM
     cron.schedule('0 2 * * *', async () => {
       console.log('[CRON] Running policy renewal check:', new Date().toISOString());
       try {
@@ -924,7 +909,6 @@ if (cron && typeof cron.schedule === 'function') {
       }
     });
 
-    // 6. Policy renewal reminders — daily at 9:00 AM
     cron.schedule('0 9 * * *', async () => {
       console.log('[CRON] Sending policy renewal reminders:', new Date().toISOString());
       try {
@@ -936,17 +920,15 @@ if (cron && typeof cron.schedule === 'function') {
       }
     });
 
-    // 7. Termination status update — every minute
     cron.schedule('* * * * *', async () => {
       const now = new Date();
-      // Only log every hour to avoid spam
       if (now.getMinutes() === 0) {
         console.log('[CRON] Running termination check:', now.toISOString());
       }
       try {
         const Termination = require('./models/HR/Termination');
         const Employee = require('./models/HR/Employee');
-        
+
         const startOfDayUTC = new Date(Date.UTC(
           now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(),
           0, 0, 0, 0
@@ -955,12 +937,12 @@ if (cron && typeof cron.schedule === 'function') {
           now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(),
           23, 59, 59, 999
         ));
-        
+
         const terminationsToProcess = await Termination.find({
           status: 'approved',
           lastWorkingDay: { $gte: startOfDayUTC, $lte: endOfDayUTC },
         }).populate('employeeId');
-        
+
         for (const termination of terminationsToProcess) {
           const employee = termination.employeeId;
           if (employee) {
@@ -1036,31 +1018,28 @@ const server = app.listen(PORT, HOST, () => {
   console.log(`   ├── Process:    /api/process-master`);
   console.log(`   ├── MRP:        /api/mrp`);
   console.log(`   ├── Work Orders:/api/work-orders`);
-  console.log(`   └── Quality:    /api/inspection-plans, /api/ncrs, /api/gauges`);
+  console.log(`   ├── Quality:    /api/inspection-plans, /api/ncrs, /api/gauges`);
+  console.log(`   └── Order Flow: /api/order-flow`);
   console.log(`\n📊 Environment: ${process.env.NODE_ENV || 'development'}`);
   console.log(`🗄️  MongoDB: ${process.env.MONGODB_URI ? 'Connected ✅' : 'Not configured ⚠️'}`);
   console.log('\n=================================\n');
 });
 
-// ✅ FIX: Handle unhandled promise rejections gracefully
 process.on('unhandledRejection', (err) => {
   console.error('❌ Unhandled Rejection:', err.message);
-  
-  // ✅ FIX: Do NOT crash the server if Redis/MRP queue is unavailable
+
   if (
-    err.message.includes('ECONNREFUSED') || 
-    err.message.includes('Redis') || 
+    err.message.includes('ECONNREFUSED') ||
+    err.message.includes('Redis') ||
     err.message.includes('connect')
   ) {
     console.warn('⚠️ Redis connection failed, but server will continue running.');
-    return; // Do not close the server
+    return;
   }
-  
-  // For other critical errors, close the server
+
   server.close(() => process.exit(1));
 });
 
-// Handle uncaught exceptions
 process.on('uncaughtException', (err) => {
   console.error('❌ Uncaught Exception:', err.message);
   server.close(() => process.exit(1));
