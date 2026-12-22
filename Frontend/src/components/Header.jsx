@@ -11,7 +11,20 @@ import {
   MODULES,
   PAGES,
   ACTIONS
-} from '../utils/modulePermissions';
+} from '../utils/modulePermissions';const ORDER_ICON = 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z';
+
+const ORDER_FLOW_ITEMS = [
+  ['Unit of Measure', 'uom'], ['Supplier', 'supplier'], ['Customer', 'customer'],
+  ['Warehouse / Location', 'warehouse'], ['Tax / Invoice Config', 'tax-config'],
+  ['Raw Material', 'raw-material'], ['Product', 'product'], ['BOM', 'bom'],
+  ['Process Type', 'process-type'], ['Sales Order', 'sales-order'],
+  ['Purchase Requisition', 'purchase-requisition'], ['Purchase Order', 'purchase-order'],
+  ['Raw Material Receipt', 'rm-receipt'], ['Material Requisition', 'material-requisition'],
+  ['Material Issue Slip', 'material-issue'], ['Goods (SFG / FG)', 'goods'],
+  ['Job Work Out Challan', 'job-work-out'], ['Material In', 'material-in'],
+  ['Convert to FG', 'convert-to-fg'], ['Sales Invoice', 'sales-invoice'], ['Stock', 'stock'],
+].map(([name, slug]) => ({ name, path: `/order-flow/${slug}` }));
+
 
 const Header = () => {
   const navigate = useNavigate();
@@ -55,6 +68,7 @@ const Header = () => {
   const [isProcessDropdownOpen, setIsProcessDropdownOpen] = useState(false);
     const [isOrderFlowNavOpen, setIsOrderFlowNavOpen] = useState(false);
   const orderFlowNavRef = useRef(null);
+  const [orderFlowSearch, setOrderFlowSearch] = useState('');
   const [filteredOrderFlowItems, setFilteredOrderFlowItems] = useState([{ name: 'Unit of Measure', path: '/order-flow/uom' },{ name: 'Supplier', path: '/order-flow/supplier' },{ name: 'Customer', path: '/order-flow/customer' },{ name: 'Warehouse / Location', path: '/order-flow/warehouse' },{ name: 'Tax / Invoice Config', path: '/order-flow/tax-config' },{ name: 'Raw Material', path: '/order-flow/raw-material' },{ name: 'Product', path: '/order-flow/product' },{ name: 'BOM', path: '/order-flow/bom' },{ name: 'Process Type', path: '/order-flow/process-type' },{ name: 'Sales Order', path: '/order-flow/sales-order' },{ name: 'Purchase Requisition', path: '/order-flow/purchase-requisition' },{ name: 'Purchase Order', path: '/order-flow/purchase-order' },{ name: 'Raw Material Receipt', path: '/order-flow/rm-receipt' },{ name: 'Material Requisition', path: '/order-flow/material-requisition' },{ name: 'Material Issue Slip', path: '/order-flow/material-issue' },{ name: 'Goods (SFG / FG)', path: '/order-flow/goods' },{ name: 'Job Work Out Challan', path: '/order-flow/job-work-out' },{ name: 'Material In', path: '/order-flow/material-in' },{ name: 'Convert to FG', path: '/order-flow/convert-to-fg' },{ name: 'Sales Invoice', path: '/order-flow/sales-invoice' },{ name: 'Stock', path: '/order-flow/stock' }]);
   
 
@@ -2005,40 +2019,51 @@ const toggleProcessDropdown = () => {
                     <span className="nav-link-text">Roles</span>
                   </NavLink>
                 )}
-                {/* ORDER FLOW NAV BUTTON */}
+       {/* ORDER FLOW NAV BUTTON */}
 <div className="relative" ref={orderFlowNavRef}>
   <button
-    onClick={() => setIsOrderFlowNavOpen(!isOrderFlowNavOpen)}
-    className={`flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-md transition-colors ${
-      isOrderFlowNavOpen
-        ? 'bg-white/20 text-white'
-        : 'text-white/90 hover:bg-white/10'
-    }`}
+    onClick={() => {
+      setOrderFlowSearch('');
+      setActiveDropdown(null);
+      setIsProcessDropdownOpen(false);
+      setIsOrderFlowNavOpen(!isOrderFlowNavOpen);
+    }}
+    className={`flex items-center px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${isOrderFlowNavOpen ? 'bg-white text-[#0A5C60] shadow-sm' : 'text-white/90 hover:bg-white/20'}`}
   >
     Order Flow
-    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <svg className={`w-3 h-3 ml-1 ${isOrderFlowNavOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
     </svg>
   </button>
 
   {isOrderFlowNavOpen && (
-    <div className="absolute top-full left-0 mt-2 bg-white rounded-xl shadow-2xl border border-gray-200 p-3 z-50 w-[480px]">
-      <div className="text-xs font-bold text-gray-400 uppercase mb-2">
-        ORDER FLOW <span className="float-right">21</span>
-      </div>
-      <div className="grid grid-cols-2 gap-1 max-h-[60vh] overflow-y-auto">
-        {filteredOrderFlowItems.map(item => (
-          <NavLink
-            key={item.path}
-            to={item.path}
-            onClick={() => {
-              handleDropdownItemClick(item.path);
-              setIsOrderFlowNavOpen(false);
-            }}
-            className="block px-2 py-1.5 text-xs text-[#4B5568] rounded hover:bg-[#F8FFFC]"
-          >
-            {item.name}
-          </NavLink>
+    <div className="absolute right-0 top-full mt-1 w-[560px] bg-white rounded-lg shadow-xl border border-[#9FE2BF] p-3 z-[100] dropdown-animation">
+      <input
+        autoFocus
+        type="text"
+        placeholder="Search Order Flow..."
+        value={orderFlowSearch}
+        onChange={(e) => setOrderFlowSearch(e.target.value)}
+        className="w-full mb-2 px-3 py-2 text-xs border border-[#E3E8EF] rounded-md focus:outline-none focus:ring-1 focus:ring-[#0A5C60] text-[#4B5568]"
+      />
+      <h3 className="mb-1 px-2 text-[11px] font-semibold text-[#4B5568] uppercase tracking-wider">Order Flow</h3>
+      <div className="flex">
+        {getColumns(ORDER_FLOW_ITEMS.filter(i => i.name.toLowerCase().includes(orderFlowSearch.toLowerCase()))).map((column, index) => (
+          <div key={index} className="w-1/3 border-r border-[#E3E8EF] last:border-r-0">
+            {column.map((item) => (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                onClick={() => setIsOrderFlowNavOpen(false)}
+                className="flex items-center px-2 py-2 text-xs text-[#4B5568] rounded hover:bg-[#F8FFFC]"
+              >
+                <svg className="w-3.5 h-3.5 mr-2 text-[#94A3B8] flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={ORDER_ICON} />
+                </svg>
+                <span className="line-clamp-2">{highlightText(item.name, orderFlowSearch)}</span>
+              </NavLink>
+            ))}
+          </div>
         ))}
       </div>
     </div>
