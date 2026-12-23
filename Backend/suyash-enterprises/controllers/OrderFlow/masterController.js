@@ -1,4 +1,5 @@
 
+
 // const Uom = require('../../models/OrderFlow/Uom');
 // const Supplier = require('../../models/OrderFlow/Supplier');
 // const Customer = require('../../models/OrderFlow/Customer');
@@ -10,7 +11,17 @@
 // const ProcessType = require('../../models/OrderFlow/ProcessType');
 
 // const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// const SEARCH_FIELDS = ['code', 'name', 'category', 'type', 'location', 'managerName'];
+// const SEARCH_FIELDS = [
+//   'code',
+//   'name',
+//   'category',
+//   'type',
+//   'location',
+//   'managerName',
+//   'taxName',
+//   'invoiceSeries',
+//   'status'
+// ];
 
 // const makeCRUD = (Model) => ({
 //   list: async (req, res) => {
@@ -89,14 +100,6 @@
 // };
 // Backend/suyash-enterprises/controllers/OrderFlow/masterController.js
 
-
-
-
-
-
-
-
-
 // Backend/suyash-enterprises/controllers/OrderFlow/masterController.js
 const Uom = require('../../models/OrderFlow/Uom');
 const Supplier = require('../../models/OrderFlow/Supplier');
@@ -122,19 +125,21 @@ const SEARCH_FIELDS = [
   'status'
 ];
 
-const errorMessage = (err) => {
+const sendError = (res, err, status = 400) => {
   if (err.code === 11000) {
-    const field = Object.keys(err.keyValue || {})[0] || 'value';
-    return `This ${field} already exists`;
+    const field = Object.keys(err.keyValue || {})[0] || 'Value';
+    return res.status(409).json({ success: false, message: `${field} already exists` });
   }
-  return err.message;
+  res.status(status).json({ success: false, message: err.message });
 };
+
+const notFound = (res) => res.status(404).json({ success: false, message: 'Record not found' });
 
 const makeCRUD = (Model) => ({
   list: async (req, res) => {
     try {
       const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
-      const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 100);
+      const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 500);
       const search = String(req.query.search || '').trim();
       const status = String(req.query.status || '').trim();
       const skip = (page - 1) * limit;
@@ -160,41 +165,49 @@ const makeCRUD = (Model) => ({
         pagination: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 }
       });
     } catch (err) {
-      res.status(500).json({ success: false, message: err.message });
+      sendError(res, err, 500);
     }
   },
 
   create: async (req, res) => {
     try {
       const data = await Model.create({ ...req.body, createdBy: req.user?._id });
-      res.json({ success: true, data, message: 'Created successfully' });
+      res.status(201).json({ success: true, data, message: 'Created successfully' });
     } catch (err) {
-      res.status(400).json({ success: false, message: errorMessage(err) });
+      sendError(res, err);
     }
   },
 
   update: async (req, res) => {
     try {
-      const { createdBy, createdAt, ...body } = req.body;
+      const { _id, createdBy, createdAt, ...body } = req.body;
       const data = await Model.findByIdAndUpdate(
         req.params.id,
         { ...body, updatedBy: req.user?._id },
         { new: true, runValidators: true }
       );
-      if (!data) return res.status(404).json({ success: false, message: 'Record not found' });
+      if (!data) return notFound(res);
       res.json({ success: true, data, message: 'Updated successfully' });
     } catch (err) {
-      res.status(400).json({ success: false, message: errorMessage(err) });
+      sendError(res, err);
     }
   },
 
   remove: async (req, res) => {
     try {
-      const data = await Model.findByIdAndDelete(req.params.id);
-      if (!data) return res.status(404).json({ success: false, message: 'Record not found' });
-      res.json({ success: true, message: 'Deleted successfully' });
+      // If the model has an 'Inactive' status, mark it inactive instead of deleting
+      const soft = Model.schema.path('status')?.enumValues?.includes('Inactive');
+      const data = soft
+        ? await Model.findByIdAndUpdate(
+            req.params.id,
+            { status: 'Inactive', updatedBy: req.user?._id },
+            { new: true }
+          )
+        : await Model.findByIdAndDelete(req.params.id);
+      if (!data) return notFound(res);
+      res.json({ success: true, message: soft ? 'Marked inactive' : 'Deleted successfully' });
     } catch (err) {
-      res.status(400).json({ success: false, message: err.message });
+      sendError(res, err);
     }
   }
 });
