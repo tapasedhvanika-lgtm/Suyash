@@ -102,4 +102,43 @@ router.post('/process-type', master.processType.create);
 router.put('/process-type/:id', master.processType.update);
 router.delete('/process-type/:id', master.processType.remove);
 
+// ===== Goods =====
+const goods = require('../../controllers/OrderFlow/goodsController');
+router.get('/goods/material-issues', goods.issueList);
+router.get('/goods', goods.list);
+router.post('/goods', goods.create);
+router.put('/goods/:id', goods.update);
+router.patch('/goods/:id/post', goods.post);
+router.patch('/goods/:id/cancel', goods.cancel);
+
+// ===== Job Work Out =====
+const jwo = require('../../controllers/OrderFlow/jobWorkController');
+router.get('/job-work-out/sfg', jwo.sfgList);
+router.get('/job-work-out', jwo.list);
+router.post('/job-work-out', jwo.create);
+router.put('/job-work-out/:id', jwo.update);
+router.patch('/job-work-out/:id/cancel', jwo.cancel);
+
+router.patch('/job-work-out/:id/cancel', jwo.cancel);
+router.patch('/job-work-out/:id/post', jwo.post);
+
+// ===== Material In =====
+const min = require('../../controllers/OrderFlow/materialInController');
+router.get('/material-in/pending-challans', min.pendingChallans);
+router.get('/material-in', min.list);
+router.post('/material-in', min.create);
+router.put('/material-in/:id', min.update);
+router.patch('/material-in/:id/post', min.post);
+router.patch('/material-in/:id/cancel', min.cancel);
+
+// ===== Convert to FG =====
+const fg = require('../../controllers/OrderFlow/convertToFGController');
+router.get('/convert-to-fg/eligible', fg.eligible);
+router.get('/convert-to-fg', fg.list);
+router.post('/convert-to-fg', fg.create);
+router.put('/convert-to-fg/:id', fg.update);
+router.patch('/convert-to-fg/:id/post', fg.post);
+router.patch('/convert-to-fg/:id/cancel', fg.cancel);
+
+
 module.exports = router;
