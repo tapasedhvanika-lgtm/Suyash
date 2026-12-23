@@ -102,6 +102,12 @@
 
 // Backend/suyash-enterprises/controllers/OrderFlow/masterController.js
 // Backend/suyash-enterprises/controllers/OrderFlow/masterController.js
+// Backend/suyash-enterprises/controllers/OrderFlow/masterController.js
+
+
+// Backend/suyash-enterprises/controllers/OrderFlow/masterController.js
+// Backend/suyash-enterprises/controllers/OrderFlow/masterController.js
+// Backend/suyash-enterprises/controllers/OrderFlow/masterController.js
 const Uom = require('../../models/OrderFlow/Uom');
 const Supplier = require('../../models/OrderFlow/Supplier');
 const Customer = require('../../models/OrderFlow/Customer');
@@ -141,7 +147,24 @@ const sendError = (res, err, status = 400) => {
 
 const notFound = (res) => res.status(404).json({ success: false, message: 'Record not found' });
 
-const makeCRUD = (Model) => ({
+// ===== Where is a record used? A used record cannot be deleted =====
+const uomUsedIn = async (uom) => {
+  const units = [uom.name, uom.code].filter(Boolean);
+  const [material, product, bom] = await Promise.all([
+    RawMaterial.exists({ uom: { $in: units } }),
+    Product.exists({ uom: { $in: units } }),
+    Bom.exists({ 'components.uom': { $in: units } })
+  ]);
+  return [material && 'Raw Material', product && 'Product', bom && 'BOM'].filter(Boolean).join(', ');
+};
+
+const rawMaterialUsedIn = async (material) =>
+  (await Bom.exists({ 'components.rawMaterial': material._id })) ? 'BOM' : '';
+
+const productUsedIn = async (product) =>
+  (await Bom.exists({ product: product._id })) ? 'BOM' : '';
+
+const makeCRUD = (Model, { usedIn } = {}) => ({
   list: async (req, res) => {
     try {
       const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
@@ -201,17 +224,19 @@ const makeCRUD = (Model) => ({
 
   remove: async (req, res) => {
     try {
-      // If the model has an 'Inactive' status, mark it inactive instead of deleting
-      const soft = Model.schema.path('status')?.enumValues?.includes('Inactive');
-      const data = soft
-        ? await Model.findByIdAndUpdate(
-            req.params.id,
-            { status: 'Inactive', updatedBy: req.user?._id },
-            { new: true }
-          )
-        : await Model.findByIdAndDelete(req.params.id);
-      if (!data) return notFound(res);
-      res.json({ success: true, message: soft ? 'Marked inactive' : 'Deleted successfully' });
+      const doc = await Model.findById(req.params.id);
+      if (!doc) return notFound(res);
+
+      const where = usedIn ? await usedIn(doc) : '';
+      if (where) {
+        return res.status(409).json({
+          success: false,
+          message: `Cannot delete: this record is used in ${where}. Set it to Inactive instead.`
+        });
+      }
+
+      await Model.findByIdAndDelete(req.params.id);
+      res.json({ success: true, message: 'Deleted successfully' });
     } catch (err) {
       sendError(res, err);
     }
@@ -268,13 +293,13 @@ const listBom = async (req, res) => {
 };
 
 module.exports = {
-  uom: makeCRUD(Uom),
+  uom: makeCRUD(Uom, { usedIn: uomUsedIn }),
   supplier: makeCRUD(Supplier),
   customer: makeCRUD(Customer),
   warehouse: makeCRUD(Warehouse),
   taxConfig: makeCRUD(TaxConfig),
-  rawMaterial: makeCRUD(RawMaterial),
-  product: makeCRUD(Product),
+  rawMaterial: makeCRUD(RawMaterial, { usedIn: rawMaterialUsedIn }),
+  product: makeCRUD(Product, { usedIn: productUsedIn }),
   bom: { ...makeCRUD(Bom), list: listBom },
   processType: makeCRUD(ProcessType)
 };

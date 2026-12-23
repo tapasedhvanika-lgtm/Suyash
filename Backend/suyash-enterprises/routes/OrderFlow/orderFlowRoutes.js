@@ -8,7 +8,10 @@ const Product = require('../../models/OrderFlow/Product');
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const wrap = (fn) => (req, res) =>
   fn(req, res).catch((e) =>
-    res.status(400).json({ message: e.code === 11000 ? 'Product code already exists' : e.message })
+    res.status(400).json({
+      success: false,
+      message: e.code === 11000 ? 'Product code already exists' : e.message
+    })
   );
 
 // ===== UOM =====
@@ -48,7 +51,7 @@ router.put('/raw-material/:id', master.rawMaterial.update);
 router.delete('/raw-material/:id', master.rawMaterial.remove);
 
 // ===== Product =====
-// Response stays { rows, total }, because the Product page reads this format
+// The response has both formats: { data, pagination } and { rows, total }
 router.get('/product', wrap(async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 500);
@@ -62,11 +65,18 @@ router.get('/product', wrap(async (req, res) => {
     Product.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit),
     Product.countDocuments(filter)
   ]);
-  res.json({ rows, total });
+  res.json({
+    success: true,
+    data: rows,
+    pagination: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 },
+    rows,
+    total
+  });
 }));
 
 router.post('/product', wrap(async (req, res) => {
-  res.status(201).json(await Product.create(req.body));
+  const doc = await Product.create(req.body);
+  res.status(201).json({ ...doc.toObject(), success: true, data: doc });
 }));
 
 router.put('/product/:id', wrap(async (req, res) => {
@@ -74,7 +84,8 @@ router.put('/product/:id', wrap(async (req, res) => {
   if (!doc) return res.status(404).json({ message: 'Product not found' });
   const { _id, ...data } = req.body;
   doc.set(data);
-  res.json(await doc.save());
+  await doc.save();
+  res.json({ ...doc.toObject(), success: true, data: doc });
 }));
 
 router.delete('/product/:id', master.product.remove);
