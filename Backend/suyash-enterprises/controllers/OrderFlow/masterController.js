@@ -108,6 +108,7 @@
 // Backend/suyash-enterprises/controllers/OrderFlow/masterController.js
 // Backend/suyash-enterprises/controllers/OrderFlow/masterController.js
 // Backend/suyash-enterprises/controllers/OrderFlow/masterController.js
+// Backend/suyash-enterprises/controllers/OrderFlow/masterController.js
 const Uom = require('../../models/OrderFlow/Uom');
 const Supplier = require('../../models/OrderFlow/Supplier');
 const Customer = require('../../models/OrderFlow/Customer');
@@ -117,6 +118,8 @@ const RawMaterial = require('../../models/OrderFlow/RawMaterial');
 const Product = require('../../models/OrderFlow/Product');
 const Bom = require('../../models/OrderFlow/Bom');
 const ProcessType = require('../../models/OrderFlow/ProcessType');
+const PurchaseOrder = require('../../models/OrderFlow/PurchaseOrder');
+const JobWorkOut = require('../../models/OrderFlow/JobWorkOut');
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const SEARCH_FIELDS = [
@@ -129,7 +132,10 @@ const SEARCH_FIELDS = [
   'managerName',
   'taxName',
   'invoiceSeries',
-  'status'
+  'status',
+  'gstin',
+  'contactPerson',
+  'contactNumber'
 ];
 
 const sendError = (res, err, status = 400) => {
@@ -156,6 +162,14 @@ const uomUsedIn = async (uom) => {
     Bom.exists({ 'components.uom': { $in: units } })
   ]);
   return [material && 'Raw Material', product && 'Product', bom && 'BOM'].filter(Boolean).join(', ');
+};
+
+const supplierUsedIn = async (supplier) => {
+  const [order, challan] = await Promise.all([
+    PurchaseOrder.exists({ supplierId: supplier._id }),
+    JobWorkOut.exists({ jobWorker: supplier._id })
+  ]);
+  return [order && 'Purchase Order', challan && 'Job Work Out'].filter(Boolean).join(', ');
 };
 
 const rawMaterialUsedIn = async (material) =>
@@ -294,7 +308,7 @@ const listBom = async (req, res) => {
 
 module.exports = {
   uom: makeCRUD(Uom, { usedIn: uomUsedIn }),
-  supplier: makeCRUD(Supplier),
+  supplier: makeCRUD(Supplier, { usedIn: supplierUsedIn }),
   customer: makeCRUD(Customer),
   warehouse: makeCRUD(Warehouse),
   taxConfig: makeCRUD(TaxConfig),

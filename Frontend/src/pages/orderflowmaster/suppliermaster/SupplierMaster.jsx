@@ -1,6 +1,4 @@
-﻿
-
-import React, { useState, useEffect, useRef } from 'react';
+﻿import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import BASE_URL from '../../../config/Config';
@@ -11,25 +9,52 @@ const EMPTY_FORM = {
   email: '', gstin: '', pan: '', type: 'Supplier', status: 'Active'
 };
 const FIELDS = [
-  { key: 'code', label: 'Code *', placeholder: 'e.g., SUP-001', required: true },
-  { key: 'name', label: 'Name *', placeholder: 'e.g., ABC Metals', required: true },
-  { key: 'address', label: 'Address', placeholder: 'Full address', textarea: true, wide: true },
-  { key: 'contactPerson', label: 'Contact Person', placeholder: 'e.g., Ramesh' },
-  { key: 'contactNumber', label: 'Contact Number', placeholder: 'e.g., 9876543210' },
-  { key: 'email', label: 'Email', placeholder: 'e.g., supplier@company.com', type: 'email', wide: true },
-  { key: 'gstin', label: 'GSTIN', placeholder: 'e.g., 27AAACH7409R1Z1' },
-  { key: 'pan', label: 'PAN', placeholder: 'e.g., ABCDE1234F' },
+  { key: 'code', label: 'Code *', placeholder: 'e.g., SUP-001', upper: true, max: 12 },
+  { key: 'name', label: 'Name *', placeholder: 'e.g., ABC Metals', max: 100 },
+  { key: 'address', label: 'Address *', placeholder: 'Full address', textarea: true, wide: true, max: 250 },
+  { key: 'contactPerson', label: 'Contact Person', placeholder: 'e.g., Ramesh', max: 50 },
+  { key: 'contactNumber', label: 'Contact Number', placeholder: 'e.g., 9876543210', digits: true, max: 10 },
+  { key: 'email', label: 'Email', placeholder: 'e.g., supplier@company.com', type: 'email', wide: true, max: 100 },
+  { key: 'gstin', label: 'GSTIN', placeholder: 'e.g., 27AAACH7409R1Z1', upper: true, max: 15 },
+  { key: 'pan', label: 'PAN', placeholder: 'e.g., AAACH7409R', upper: true, max: 10 },
   { key: 'type', label: 'Type', options: ['Supplier', 'Job Worker'] },
   { key: 'status', label: 'Status', options: ['Active', 'Inactive'] }
 ];
 
-const inputClass = 'w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-[#0A5C60]';
+// [pattern, message]; empty optional fields are skipped
+const RULES = {
+  code: [/^[A-Z]{2,5}-\d{3,}$/, 'Code must look like SUP-001 or JW-001'],
+  name: [/^.{3,100}$/, 'Name must be at least 3 characters'],
+  address: [/^[\s\S]{10,250}$/, 'Enter the full address (at least 10 characters)'],
+  contactPerson: [/^[A-Za-z][A-Za-z .]{1,49}$/, 'Only letters, spaces and dots (at least 2)'],
+  contactNumber: [/^[6-9]\d{9}$/, 'Enter a 10-digit mobile number'],
+  email: [/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, 'Enter a valid email'],
+  gstin: [/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, 'Enter a valid 15-character GSTIN'],
+  pan: [/^[A-Z]{5}\d{4}[A-Z]$/, 'PAN must look like ABCDE1234F']
+};
+const REQUIRED = ['code', 'name', 'address'];
+
+const validate = (data) => {
+  const errors = {};
+  Object.entries(RULES).forEach(([key, [pattern, message]]) => {
+    const value = data[key].trim();
+    if (!value) {
+      if (REQUIRED.includes(key)) errors[key] = 'This field is required';
+    } else if (!pattern.test(value)) errors[key] = message;
+  });
+  if (!errors.gstin && !errors.pan && data.gstin && data.pan && data.gstin.slice(2, 12) !== data.pan) {
+    errors.gstin = 'GSTIN does not match the PAN';
+  }
+  return errors;
+};
+
+const inputClass = 'w-full border rounded-lg px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-[#0A5C60]';
 const checkboxClass = 'w-[18px] h-[18px] align-middle cursor-pointer accent-[#0A5C60]';
-const primaryBtn = 'bg-[#063C3F] text-white rounded-lg text-sm font-semibold hover:bg-[#0A5C60] transition';
+const primaryBtn = 'bg-[#063C3F] text-white rounded-lg text-sm font-semibold hover:bg-[#0A5C60] transition disabled:opacity-50';
 const statusClass = (status) =>
   `px-3 py-1 rounded-full text-xs font-medium ${status === 'Active' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`;
 
-// Popup ko body mein render karte hain taaki navbar ke neeche na chhupe
+// Popup is rendered in body so that the navbar does not cover it
 const Modal = ({ title, onClose, children }) =>
   createPortal(
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center" style={{ ...FONT, zIndex: 9999, padding: '88px 16px 16px' }}>
@@ -56,6 +81,9 @@ const SupplierMaster = () => {
   const [viewRow, setViewRow] = useState(null);
   const [editId, setEditId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [errors, setErrors] = useState({});
+  const [saveError, setSaveError] = useState('');
+  const [saving, setSaving] = useState(false);
   const [openActionId, setOpenActionId] = useState(null);
   const [selected, setSelected] = useState([]);
   const actionMenuRef = useRef(null);
@@ -99,33 +127,49 @@ const SupplierMaster = () => {
     }
   };
 
-  const handleOpenAdd = () => {
-    setForm(EMPTY_FORM);
-    setEditId(null);
-    setShowModal(true);
-  };
-
-  const handleOpenEdit = (row) => {
-    setForm(Object.fromEntries(Object.keys(EMPTY_FORM).map((k) => [k, row[k] || EMPTY_FORM[k]])));
-    setEditId(row._id);
+  const openForm = (data, id) => {
+    setForm(data);
+    setEditId(id);
+    setErrors({});
+    setSaveError('');
     setOpenActionId(null);
     setShowModal(true);
   };
+  const handleOpenAdd = () => openForm(EMPTY_FORM, null);
+  const handleOpenEdit = (row) =>
+    openForm(Object.fromEntries(Object.keys(EMPTY_FORM).map((k) => [k, row[k] || EMPTY_FORM[k]])), row._id);
 
   const handleOpenView = (row) => {
     setViewRow(row);
     setOpenActionId(null);
   };
 
+  const handleChange = (field, raw) => {
+    let value = raw;
+    if (field.upper) value = value.toUpperCase();
+    if (field.digits) value = value.replace(/\D/g, '');
+    setForm((prev) => ({ ...prev, [field.key]: value }));
+    setErrors((prev) => ({ ...prev, [field.key]: undefined }));
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const data = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v.trim()]));
+    const found = validate(data);
+    setErrors(found);
+    setSaveError('');
+    if (Object.keys(found).length) return;
+    setSaving(true);
     try {
-      if (editId) await axios.put(`${url}/${editId}`, form, config);
-      else await axios.post(url, form, config);
+      if (editId) await axios.put(`${url}/${editId}`, data, config);
+      else await axios.post(url, data, config);
       setShowModal(false);
       fetchData();
     } catch (err) {
-      alert(err.response?.data?.message || 'Error saving record');
+      const message = err.response?.data?.message || 'Error saving record';
+      setSaveError(message.replace(/^.*?[Vv]alidation failed: /, ''));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -260,13 +304,15 @@ const SupplierMaster = () => {
 
       {showModal && (
         <Modal title={editId ? 'Edit Supplier' : 'Add New Supplier'} onClose={() => setShowModal(false)}>
-          <form onSubmit={handleSubmit}>
+          <form onSubmit={handleSubmit} noValidate>
+            {saveError && <p role="alert" className="mb-4 p-3 rounded-lg bg-red-50 text-red-800 text-sm">{saveError}</p>}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {FIELDS.map((f) => {
                 const props = {
                   value: form[f.key],
-                  onChange: (e) => setForm({ ...form, [f.key]: e.target.value }),
-                  className: inputClass
+                  onChange: (e) => handleChange(f, e.target.value),
+                  'aria-invalid': !!errors[f.key],
+                  className: `${inputClass} ${errors[f.key] ? 'border-red-500' : 'border-gray-300'}`
                 };
                 return (
                   <label key={f.key} className={`block text-sm font-medium text-gray-700 ${f.wide ? 'sm:col-span-2' : ''}`}>
@@ -274,10 +320,11 @@ const SupplierMaster = () => {
                     {f.options ? (
                       <select {...props}>{f.options.map((o) => <option key={o} value={o}>{o}</option>)}</select>
                     ) : f.textarea ? (
-                      <textarea {...props} rows="2" placeholder={f.placeholder} />
+                      <textarea {...props} rows="2" maxLength={f.max} placeholder={f.placeholder} />
                     ) : (
-                      <input {...props} type={f.type || 'text'} required={f.required} placeholder={f.placeholder} />
+                      <input {...props} type={f.type || 'text'} inputMode={f.digits ? 'numeric' : undefined} maxLength={f.max} placeholder={f.placeholder} />
                     )}
+                    {errors[f.key] && <span className="block mt-1 text-xs font-normal text-red-600">{errors[f.key]}</span>}
                   </label>
                 );
               })}
@@ -286,7 +333,7 @@ const SupplierMaster = () => {
               <button type="button" onClick={() => setShowModal(false)} className="px-5 py-2.5 text-sm border border-gray-300 rounded-lg text-gray-600 hover:bg-gray-50">
                 Cancel
               </button>
-              <button type="submit" className={`${primaryBtn} px-5 py-2.5`}>{editId ? 'Update' : 'Save'}</button>
+              <button type="submit" disabled={saving} className={`${primaryBtn} px-5 py-2.5`}>{editId ? 'Update' : 'Save'}</button>
             </div>
           </form>
         </Modal>
