@@ -1,0 +1,145 @@
+const PurchaseOrder = require('../../models/OrderFlow/PurchaseOrder');
+const Requisition = require('../../models/OrderFlow/PurchaseRequisition');
+const Supplier = require('../../models/OrderFlow/Supplier');
+
+const Receipt = require('../../models/OrderFlow/RMReceipt');
+
+const NEXT = { Draft: ['Confirmed', 'Cancelled'], Confirmed: ['Cancelled'], Cancelled: [] };
+
+const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+const handle = (fn) => async (req, res) => {
+  try {
+    res.json({ success: true, ...(await fn(req)) });
+  } catch (e) {
+    res.status(e.status || 500).json({ success: false, message: e.message });
+  }
+};
+const find = async (id) => {
+  const doc = await PurchaseOrder.findById(id);
+  if (!doc) throw fail('Purchase order not found', 404);
+  return doc;
+};
+
+const addUp = (items, into = {}) => {
+  items.forEach((i) => { into[i.itemId] = (into[i.itemId] || 0) + i.qty; });
+  return into;
+};
+
+// Quantity already ordered on confirmed POs of one requisition
+const ordered = async (sourceId, skipId) => {
+  const orders = await PurchaseOrder.find({ sourceId, status: 'Confirmed', _id: { $ne: skipId } }).lean();
+  return orders.reduce((acc, o) => addUp(o.items, acc), {});
+};
+
+async function checkBalance(sourceId, items, skipId) {
+  const requisition = await Requisition.findById(sourceId).lean();
+  if (!requisition || requisition.status !== 'Confirmed') throw fail('Select a confirmed requisition');
+  const allowed = addUp(requisition.items);
+  const used = await ordered(sourceId, skipId);
+  for (const [id, qty] of Object.entries(addUp(items))) {
+    if (qty + (used[id] || 0) > (allowed[id] || 0) + 1e-9) throw fail('Quantity is more than the requisition balance');
+  }
+  return requisition;
+}
+
+async function build(body, skipId) {
+  const supplier = body.supplierId && await Supplier.findById(body.supplierId).lean();
+  if (!supplier) throw fail('Select a supplier');
+  if (!body.deliveryDate) throw fail('Delivery date is required');
+  if (!body.items?.length) throw fail('Add at least one material');
+
+  const raw = body.items.map((i) => ({
+    itemId: String(i.itemId), qty: Number(i.qty), rate: Number(i.rate) || 0, taxPercent: Number(i.taxPercent) || 0,
+  }));
+  if (raw.some((i) => !(i.qty > 0))) throw fail('Quantity must be above 0');
+
+  const requisition = await checkBalance(body.sourceId, raw, skipId);
+  const names = Object.fromEntries(requisition.items.map((i) => [String(i.itemId), i.itemName]));
+  const items = raw.map((i) => ({ ...i, itemName: names[i.itemId] }));
+
+  return {
+    date: body.date || Date.now(),
+    deliveryDate: body.deliveryDate,
+    sourceId: requisition._id,
+    sourceNo: requisition.docNo,
+    salesOrderNo: requisition.sourceNo,
+    supplierId: supplier._id,
+    supplierName: supplier.name,
+    supplierAddress: supplier.address,
+    items,
+    total: items.reduce((t, i) => t + i.qty * i.rate * (1 + i.taxPercent / 100), 0),
+    remarks: body.remarks,
+    status: body.status === 'Confirmed' ? 'Confirmed' : 'Draft',
+  };
+}
+
+const blockIfReceived = async (doc) => {
+  if (await Receipt.exists({ sourceId: doc._id, status: { $ne: 'Cancelled' } })) throw fail('Cancel the linked receipt first');
+};
+
+exports.lookups = handle(async () => {
+  const [all, suppliers] = await Promise.all([
+    Requisition.find({ status: 'Confirmed' }).sort({ createdAt: -1 }).lean(),
+    Supplier.find().lean(),
+  ]);
+  const requisitions = await Promise.all(all.map(async (r) => {
+    const used = await ordered(r._id);
+    const items = r.items
+      .map((i) => {
+        const taken = Math.min(used[i.itemId] || 0, i.qty);
+        used[i.itemId] = (used[i.itemId] || 0) - taken;
+        return { ...i, qty: i.qty - taken };
+      })
+      .filter((i) => i.qty > 1e-9);
+    return { ...r, items };
+  }));
+  return { requisitions: requisitions.filter((r) => r.items.length), suppliers };
+});
+
+exports.list = handle(async (req) => {
+  const page = Math.max(Number(req.query.page) || 1, 1);
+  const limit = 5;
+  const q = {};
+  if (req.query.status) q.status = req.query.status;
+  if (req.query.search) {
+    const rx = new RegExp(String(req.query.search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    q.$or = [{ docNo: rx }, { sourceNo: rx }, { supplierName: rx }];
+  }
+  const [data, total] = await Promise.all([
+    PurchaseOrder.find(q).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+    PurchaseOrder.countDocuments(q),
+  ]);
+  return { data, total, totalPages: Math.max(Math.ceil(total / limit), 1) };
+});
+
+exports.create = handle(async (req) => {
+  const doc = await build(req.body);
+  const last = await PurchaseOrder.findOne().sort({ createdAt: -1 }).lean();
+  doc.docNo = `PO-${String(last ? Number(last.docNo.split('-')[1]) + 1 : 1).padStart(4, '0')}`;
+  return { data: await PurchaseOrder.create(doc) };
+});
+
+exports.update = handle(async (req) => {
+  const doc = await find(req.params.id);
+  if (doc.status !== 'Draft') throw fail('Only draft purchase orders can be edited');
+  doc.set(await build(req.body, doc._id));
+  return { data: await doc.save() };
+});
+
+exports.updateStatus = handle(async (req) => {
+  const doc = await find(req.params.id);
+  const { status } = req.body;
+  if (!NEXT[doc.status].includes(status)) throw fail(`Cannot change ${doc.status} to ${status}`);
+  if (status === 'Confirmed') await checkBalance(doc.sourceId, doc.items, doc._id);
+  if (status === 'Cancelled') await blockIfReceived(doc);
+  doc.status = status;
+  return { data: await doc.save() };
+});
+
+exports.remove = handle(async (req) => {
+  const doc = await find(req.params.id);
+  if (doc.status === 'Confirmed') throw fail('Cancel the purchase order before deleting it');
+  await blockIfReceived(doc);
+  await doc.deleteOne();
+  return {};
+});
