@@ -39,9 +39,7 @@ router.put('/raw-material/:id', master.rawMaterial.update);
 router.delete('/raw-material/:id', master.rawMaterial.remove);
 
 // ===== Product =====
-router.get('/product', master.product.list);
-router.post('/product', master.product.create);
-router.put('/product/:id', master.product.update);
+router.use('/product', require('./productRoutes')); // list, create, update
 router.delete('/product/:id', master.product.remove);
 
 // ===== BOM =====
