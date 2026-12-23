@@ -69,9 +69,7 @@ const JobWorkOutChallan = () => {
     }
   };
 
-  useEffect(() => {
-    fetchData();
-  }, [page, limit, search, status]);
+  useEffect(() => { fetchData(); }, [page, limit, search, status]);
 
   useEffect(() => {
     Promise.all([getList('supplier', { limit: 500 }), getList('process-type', { limit: 500 })])
@@ -90,7 +88,7 @@ const JobWorkOutChallan = () => {
       vehicleNo: row.vehicleNo || '',
       expectedReturnDate: row.expectedReturnDate?.slice(0, 10) || '',
       remarks: row.remarks || '',
-      items: row.items.map((i) => ({ goods: idOf(i.goods), qty: i.qty }))
+      items: (row.items || []).map((i) => ({ goods: idOf(i.goods), qty: i.qty }))
     } : { ...EMPTY_FORM, date: today() });
     setShowModal(true);
   };
@@ -116,7 +114,7 @@ const JobWorkOutChallan = () => {
     }
   };
 
-    const handlePost = async (id) => {
+  const handlePost = async (id) => {
     setOpenActionId(null);
     if (!window.confirm('Post this challan?')) return;
     try {
@@ -178,8 +176,8 @@ const JobWorkOutChallan = () => {
                 <td className="px-4 py-5">{row.jobWorker?.name || '-'}</td>
                 <td className="px-4 py-5">{row.processType?.processName || row.processType?.name || '-'}</td>
                 <td className="px-4 py-5">
-                  {row.items.map((i) => (
-                    <div key={i._id}>{i.goods?.product?.name} - {i.qty} {i.goods?.uom?.code}</div>
+                  {(row.items || []).map((i) => (
+                    <div key={i._id}>{i.goods?.product?.name || '-'} - {i.qty} {i.goods?.uom?.code || ''}</div>
                   ))}
                 </td>
                 <td className="px-4 py-5">

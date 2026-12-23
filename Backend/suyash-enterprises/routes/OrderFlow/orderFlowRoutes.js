@@ -1,4 +1,3 @@
-
 const express = require('express');
 const router = express.Router();
 
@@ -14,6 +13,7 @@ const goods = require('../../controllers/OrderFlow/goodsController');
 const jwo = require('../../controllers/OrderFlow/jobWorkController');
 const min = require('../../controllers/OrderFlow/materialInController');
 const fg = require('../../controllers/OrderFlow/convertToFGController');
+const salesInvoice = require('../../controllers/OrderFlow/invoiceController'); // <- NEW
 
 const bom = master.bom;
 const Product = require('../../models/OrderFlow/Product');
@@ -226,5 +226,13 @@ router.post('/convert-to-fg', fg.create);
 router.put('/convert-to-fg/:id', fg.update);
 router.patch('/convert-to-fg/:id/post', fg.post);
 router.patch('/convert-to-fg/:id/cancel', fg.cancel);
+
+// ===== Sales Invoice =====
+router.get('/tx/sales-invoice/lookups', salesInvoice.lookups);
+router.get('/tx/sales-invoice', salesInvoice.list);
+router.post('/tx/sales-invoice', salesInvoice.create);
+router.put('/tx/sales-invoice/:id', salesInvoice.update);
+router.patch('/tx/sales-invoice/:id/post', salesInvoice.post);
+router.patch('/tx/sales-invoice/:id/cancel', salesInvoice.cancel);
 
 module.exports = router;

@@ -11,11 +11,11 @@ const materialInSchema = new Schema(
     jobWorkOut: { type: Schema.Types.ObjectId, ref: 'JobWorkOut', required: true },
     items: [
       {
-        goods: { type: Schema.Types.ObjectId, ref: 'Goods', required: true },
-        receivedQty: qty, 
+        goods: { type: Schema.Types.ObjectId, ref: 'OrderFlowGoods', required: true }, // sahi ref
+        receivedQty: qty,
         rejectedQty: qty,
         damagedQty: qty,
-        shortQty: qty 
+        shortQty: qty
       }
     ],
     remarks: { type: String, trim: true },

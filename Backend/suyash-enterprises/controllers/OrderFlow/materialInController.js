@@ -1,9 +1,9 @@
 const mongoose = require('mongoose');
 const MaterialIn = require('../../models/OrderFlow/MaterialIn');
 const JobWorkOut = require('../../models/OrderFlow/JobWorkOut');
-require('../../models/OrderFlow/Goods');
-require('../../models/OrderFlow/Supplier');
-require('../../models/OrderFlow/ProcessType');
+const Goods = require('../../models/OrderFlow/Goods'); // direct import
+const Supplier = require('../../models/OrderFlow/Supplier');
+const ProcessType = require('../../models/OrderFlow/ProcessType');
 
 const Counter =
   mongoose.models.MinCounter ||
@@ -14,7 +14,6 @@ const wrap = (fn) => (req, res) =>
   fn(req, res).catch((e) =>
     res.status(e.status || 400).json({ success: false, message: e.message })
   );
-
 
 async function doneQty(challanId) {
   const map = {};
@@ -53,7 +52,6 @@ async function checkData(data) {
     if (!(received + short > 0)) throw fail('Enter received or short quantity');
     if (rejected + damaged > received + 1e-6) throw fail('Rejected + damaged cannot exceed received');
     const pending = pendingOf(line.qty, done[id]);
-    // Excess abhi block hai: client ka rule aane par badlein
     if (received + short > pending + 1e-6) throw fail(`Only ${pending} is pending`);
   }
 }
@@ -69,14 +67,15 @@ async function findDoc(id, status) {
   return doc;
 }
 
-
 const busy = new Set();
 
 exports.pendingChallans = wrap(async (req, res) => {
   const challans = await JobWorkOut.find({ status: 'Posted' })
-    .populate('jobWorker processType')
-    .populate({ path: 'items.goods', populate: { path: 'product uom' } })
+    .populate('jobWorker')
+    .populate({ path: 'processType', model: ProcessType })
+    .populate({ path: 'items.goods', model: Goods, populate: { path: 'product uom' } })
     .lean();
+
   const data = [];
   for (const c of challans) {
     const done = await doneQty(c._id);
@@ -108,10 +107,17 @@ exports.list = wrap(async (req, res) => {
     const safe = String(search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     filter.inwardNo = new RegExp(safe, 'i');
   }
+
   const [data, total] = await Promise.all([
     MaterialIn.find(filter)
-      .populate({ path: 'jobWorkOut', populate: { path: 'jobWorker processType' } })
-      .populate({ path: 'items.goods', populate: { path: 'product uom' } })
+      .populate({
+        path: 'jobWorkOut',
+        populate: [
+          { path: 'jobWorker' },
+          { path: 'processType', model: ProcessType }
+        ]
+      })
+      .populate({ path: 'items.goods', model: Goods, populate: { path: 'product uom' } })
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit),
@@ -161,8 +167,6 @@ exports.post = wrap(async (req, res) => {
   }
 });
 
-// Cancelling a posted entry removes its quantity from the calculations
-// A converted entry cannot be cancelled until the conversion is cancelled
 exports.cancel = wrap(async (req, res) => {
   const doc = await findDoc(req.params.id);
   if (doc.status === 'Cancelled') throw fail('Already cancelled', 409);
