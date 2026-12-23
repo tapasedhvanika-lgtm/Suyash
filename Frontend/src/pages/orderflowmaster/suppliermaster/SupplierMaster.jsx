@@ -1,6 +1,48 @@
-﻿import React, { useState, useEffect, useRef } from 'react';
+﻿
+
+import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import axios from 'axios';
 import BASE_URL from '../../../config/Config';
+
+const FONT = { fontFamily: 'Roboto, Helvetica, Arial, sans-serif' };
+const EMPTY_FORM = {
+  code: '', name: '', address: '', contactPerson: '', contactNumber: '',
+  email: '', gstin: '', pan: '', type: 'Supplier', status: 'Active'
+};
+const FIELDS = [
+  { key: 'code', label: 'Code *', placeholder: 'e.g., SUP-001', required: true },
+  { key: 'name', label: 'Name *', placeholder: 'e.g., ABC Metals', required: true },
+  { key: 'address', label: 'Address', placeholder: 'Full address', textarea: true, wide: true },
+  { key: 'contactPerson', label: 'Contact Person', placeholder: 'e.g., Ramesh' },
+  { key: 'contactNumber', label: 'Contact Number', placeholder: 'e.g., 9876543210' },
+  { key: 'email', label: 'Email', placeholder: 'e.g., supplier@company.com', type: 'email', wide: true },
+  { key: 'gstin', label: 'GSTIN', placeholder: 'e.g., 27AAACH7409R1Z1' },
+  { key: 'pan', label: 'PAN', placeholder: 'e.g., ABCDE1234F' },
+  { key: 'type', label: 'Type', options: ['Supplier', 'Job Worker'] },
+  { key: 'status', label: 'Status', options: ['Active', 'Inactive'] }
+];
+
+const inputClass = 'w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-[#0A5C60]';
+const checkboxClass = 'w-[18px] h-[18px] align-middle cursor-pointer accent-[#0A5C60]';
+const primaryBtn = 'bg-[#063C3F] text-white rounded-lg text-sm font-semibold hover:bg-[#0A5C60] transition';
+const statusClass = (status) =>
+  `px-3 py-1 rounded-full text-xs font-medium ${status === 'Active' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`;
+
+// Popup ko body mein render karte hain taaki navbar ke neeche na chhupe
+const Modal = ({ title, onClose, children }) =>
+  createPortal(
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center" style={{ ...FONT, zIndex: 9999, padding: '88px 16px 16px' }}>
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-full flex flex-col">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
+          <h2 className="text-xl font-bold text-[#151C26]">{title}</h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-2xl leading-none text-gray-400 hover:text-gray-600">×</button>
+        </div>
+        <div className="p-6 overflow-y-auto min-h-0">{children}</div>
+      </div>
+    </div>,
+    document.body
+  );
 
 const SupplierMaster = () => {
   const [rows, setRows] = useState([]);
@@ -11,40 +53,40 @@ const SupplierMaster = () => {
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(false);
   const [showModal, setShowModal] = useState(false);
-  const [showViewModal, setShowViewModal] = useState(false);
   const [viewRow, setViewRow] = useState(null);
   const [editId, setEditId] = useState(null);
-  const [form, setForm] = useState({
-    code: '', name: '', address: '', contactPerson: '', contactNumber: '',
-    email: '', gstin: '', pan: '', type: 'Supplier', status: 'Active'
-  });
+  const [form, setForm] = useState(EMPTY_FORM);
   const [openActionId, setOpenActionId] = useState(null);
+  const [selected, setSelected] = useState([]);
   const actionMenuRef = useRef(null);
   const token = localStorage.getItem('token');
+  const config = { headers: { Authorization: `Bearer ${token}` } };
+  const url = `${BASE_URL}/api/order-flow/supplier`;
+
+  const allSelected = rows.length > 0 && rows.every((r) => selected.includes(r._id));
+  const someSelected = rows.some((r) => selected.includes(r._id));
+  const toggleAll = () => setSelected(allSelected ? [] : rows.map((r) => r._id));
+  const toggleRow = (id) =>
+    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   // Close action menu on outside click
   useEffect(() => {
     const handleClickOutside = (e) => {
-      if (actionMenuRef.current && !actionMenuRef.current.contains(e.target)) {
-        setOpenActionId(null);
-      }
+      if (actionMenuRef.current && !actionMenuRef.current.contains(e.target)) setOpenActionId(null);
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Fetch on page/limit/search change
   useEffect(() => {
+    setSelected([]);
     fetchData();
   }, [page, limit, search]);
 
   const fetchData = async () => {
     setLoading(true);
     try {
-      const res = await axios.get(`${BASE_URL}/api/order-flow/supplier`, {
-        params: { page, limit, search },
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await axios.get(url, { ...config, params: { page, limit, search } });
       if (res.data.success) {
         setRows(res.data.data);
         setTotal(res.data.pagination.total);
@@ -57,27 +99,14 @@ const SupplierMaster = () => {
     }
   };
 
-  const handleSearchChange = (e) => {
-    setSearch(e.target.value);
-    setPage(1);
-  };
-
   const handleOpenAdd = () => {
-    setForm({
-      code: '', name: '', address: '', contactPerson: '', contactNumber: '',
-      email: '', gstin: '', pan: '', type: 'Supplier', status: 'Active'
-    });
+    setForm(EMPTY_FORM);
     setEditId(null);
     setShowModal(true);
   };
 
   const handleOpenEdit = (row) => {
-    setForm({
-      code: row.code || '', name: row.name || '', address: row.address || '',
-      contactPerson: row.contactPerson || '', contactNumber: row.contactNumber || '',
-      email: row.email || '', gstin: row.gstin || '', pan: row.pan || '',
-      type: row.type || 'Supplier', status: row.status || 'Active'
-    });
+    setForm(Object.fromEntries(Object.keys(EMPTY_FORM).map((k) => [k, row[k] || EMPTY_FORM[k]])));
     setEditId(row._id);
     setOpenActionId(null);
     setShowModal(true);
@@ -86,21 +115,13 @@ const SupplierMaster = () => {
   const handleOpenView = (row) => {
     setViewRow(row);
     setOpenActionId(null);
-    setShowViewModal(true);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
-      if (editId) {
-        await axios.put(`${BASE_URL}/api/order-flow/supplier/${editId}`, form, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-      } else {
-        await axios.post(`${BASE_URL}/api/order-flow/supplier`, form, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-      }
+      if (editId) await axios.put(`${url}/${editId}`, form, config);
+      else await axios.post(url, form, config);
       setShowModal(false);
       fetchData();
     } catch (err) {
@@ -111,146 +132,100 @@ const SupplierMaster = () => {
   const handleDelete = async (id) => {
     if (!window.confirm('Are you sure you want to delete this Supplier?')) return;
     try {
-      await axios.delete(`${BASE_URL}/api/order-flow/supplier/${id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      await axios.delete(`${url}/${id}`, config);
       setOpenActionId(null);
+      setSelected((prev) => prev.filter((x) => x !== id));
       fetchData();
     } catch (err) {
       alert(err.response?.data?.message || 'Error deleting record');
     }
   };
 
-  const handlePageChange = (newPage) => {
-    if (newPage >= 1 && newPage <= totalPages) setPage(newPage);
-  };
+  const menuItem = 'w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50';
 
   return (
-    <div className="p-6 bg-[#F8FFFC] min-h-screen">
-      {/* Header */}
+    <div className="p-6 bg-[#F8FFFC] min-h-screen" style={FONT}>
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-[#0A5C60]">Supplier</h1>
-        <p className="text-sm text-gray-500 mt-1">
+        <h1 className="text-2xl font-bold text-[#151C26]">Supplier</h1>
+        <p className="text-sm text-gray-600 mt-1">
           Manage suppliers and job workers for procurement and job-work transactions
         </p>
       </div>
 
-      {/* Search + Add */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-5 flex items-center justify-between gap-4">
-        <div className="relative flex-1 max-w-md">
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="relative flex-1 max-w-xl">
           <input
             type="text"
             placeholder="Search by code, name, GSTIN, contact, type..."
             value={search}
-            onChange={handleSearchChange}
-            className="w-full pl-10 pr-4 py-2.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:border-[#0A5C60]"
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            className="w-full h-[45px] pl-12 pr-4 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#0A5C60]"
           />
-          <svg className="w-5 h-5 text-gray-400 absolute left-3 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg className="w-5 h-5 text-gray-400 absolute left-4 top-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
         </div>
-        <button
-          onClick={handleOpenAdd}
-          className="flex items-center gap-2 bg-[#0A5C60] text-white px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-[#08484B] transition"
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-          </svg>
-          Add Supplier
+        <button onClick={handleOpenAdd} className={`${primaryBtn} flex items-center gap-3 px-6 h-[45px]`}>
+          <span className="text-xl leading-none">+</span> Add Supplier
         </button>
       </div>
 
-      {/* Table */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 relative">
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200">
         <table className="w-full text-sm text-left">
           <thead>
-            <tr className="bg-[#0A5C60] text-white text-xs uppercase tracking-wide">
-              <th className="p-3 w-12">#</th>
-              <th className="p-3">Code</th>
-              <th className="p-3">Name</th>
-              <th className="p-3">Contact</th>
-              <th className="p-3">GSTIN</th>
-              <th className="p-3">PAN</th>
-              <th className="p-3">Type</th>
-              <th className="p-3">Status</th>
-              <th className="p-3 text-right">Actions</th>
+            <tr className="bg-[#063C3F] text-white">
+              <th className="px-6 py-5 w-20 rounded-tl-xl">
+                <input
+                  type="checkbox" aria-label="Select all" checked={allSelected}
+                  ref={(el) => { if (el) el.indeterminate = someSelected && !allSelected; }}
+                  onChange={toggleAll} className={checkboxClass}
+                />
+              </th>
+              {['Code', 'Name', 'Contact', 'GSTIN', 'PAN', 'Type', 'Status'].map((h) => (
+                <th key={h} className="px-3 py-5 font-bold">{h}</th>
+              ))}
+              <th className="px-6 py-5 font-bold text-right rounded-tr-xl">Actions</th>
             </tr>
           </thead>
           <tbody>
-            {loading ? (
-              <tr><td colSpan={9} className="p-10 text-center text-gray-400">Loading...</td></tr>
-            ) : rows.length === 0 ? (
-              <tr><td colSpan={9} className="p-10 text-center text-gray-400">No records found</td></tr>
+            {loading || rows.length === 0 ? (
+              <tr>
+                <td colSpan={9} className="p-10 text-center text-gray-400">
+                  {loading ? 'Loading...' : 'No records found'}
+                </td>
+              </tr>
             ) : (
-              rows.map((row, idx) => (
-                <tr
-                  key={row._id}
-                  className={`${idx < rows.length - 1 ? 'border-b border-gray-100' : ''} hover:bg-[#F8FFFC] transition`}
-                >
-                  <td className="p-3 text-gray-500">{(page - 1) * limit + idx + 1}</td>
-                  <td className="p-3 font-medium text-[#151C26]">{row.code}</td>
-                  <td className="p-3 text-[#4B5568]">{row.name}</td>
-                  <td className="p-3 text-[#4B5568]">
+              rows.map((row) => (
+                <tr key={row._id} className="border-b border-gray-200 hover:bg-gray-50 transition">
+                  <td className="px-6 py-5">
+                    <input
+                      type="checkbox" aria-label={`Select ${row.name}`}
+                      checked={selected.includes(row._id)}
+                      onChange={() => toggleRow(row._id)} className={checkboxClass}
+                    />
+                  </td>
+                  <td className="px-3 py-5 font-bold text-[#151C26]">{row.code}</td>
+                  <td className="px-3 py-5 text-[#151C26]">{row.name}</td>
+                  <td className="px-3 py-5 text-[#151C26]">
                     {row.contactPerson || '-'}
                     {row.contactNumber && <div className="text-xs text-gray-400">{row.contactNumber}</div>}
                   </td>
-                  <td className="p-3 text-[#4B5568]">{row.gstin || '-'}</td>
-                  <td className="p-3 text-[#4B5568]">{row.pan || '-'}</td>
-                  <td className="p-3">
-                    <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-700">
-                      {row.type || 'Supplier'}
-                    </span>
+                  <td className="px-3 py-5 text-[#151C26]">{row.gstin || '-'}</td>
+                  <td className="px-3 py-5 text-[#151C26]">{row.pan || '-'}</td>
+                  <td className="px-3 py-5">
+                    <span className="px-3 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-700">{row.type || 'Supplier'}</span>
                   </td>
-                  <td className="p-3">
-                    <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
-                      row.status === 'Active' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
-                    }`}>
-                      {row.status}
-                    </span>
-                  </td>
-                  <td className="p-3 text-right relative">
+                  <td className="px-3 py-5"><span className={statusClass(row.status)}>{row.status}</span></td>
+                  <td className="px-6 py-5 text-right relative">
                     <button
                       onClick={() => setOpenActionId(openActionId === row._id ? null : row._id)}
-                      className="p-1.5 rounded-md hover:bg-gray-100 text-gray-500"
-                    >
-                      <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                        <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
-                      </svg>
-                    </button>
-
+                      aria-label="Actions" className="px-2 text-xl font-bold text-gray-600 rounded-md hover:bg-gray-100"
+                    >⋮</button>
                     {openActionId === row._id && (
-                      <div
-                        ref={actionMenuRef}
-                        className="absolute right-2 mt-1 w-40 bg-white rounded-lg shadow-lg border border-gray-200 z-50 py-1"
-                      >
-                        <button
-                          onClick={() => handleOpenView(row)}
-                          className="w-full flex items-center gap-2 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50"
-                        >
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                          </svg>
-                          View Details
-                        </button>
-                        <button
-                          onClick={() => handleOpenEdit(row)}
-                          className="w-full flex items-center gap-2 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50"
-                        >
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                          </svg>
-                          Edit
-                        </button>
-                        <button
-                          onClick={() => handleDelete(row._id)}
-                          className="w-full flex items-center gap-2 px-3 py-2 text-xs text-red-600 hover:bg-red-50"
-                        >
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                          </svg>
-                          Delete
-                        </button>
+                      <div ref={actionMenuRef} className="absolute right-6 top-14 w-40 bg-white rounded-lg shadow-lg border border-gray-200 z-50 py-1">
+                        <button onClick={() => handleOpenView(row)} className={`${menuItem} text-gray-700`}>View Details</button>
+                        <button onClick={() => handleOpenEdit(row)} className={`${menuItem} text-gray-700`}>Edit</button>
+                        <button onClick={() => handleDelete(row._id)} className={`${menuItem} text-red-600`}>Delete</button>
                       </div>
                     )}
                   </td>
@@ -260,195 +235,77 @@ const SupplierMaster = () => {
           </tbody>
         </table>
 
-        {/* Pagination footer */}
-        <div className="flex items-center justify-between p-3 border-t border-gray-100 text-xs text-gray-500">
-          <div>Total: {total} record(s)</div>
+        <div className="flex items-center justify-between px-6 py-3 text-xs text-gray-500">
+          <div>
+            Total: {total} record(s)
+            {selected.length > 0 && ` | ${selected.length} selected`}
+          </div>
           <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1">
-              <span>Rows per page:</span>
+            <label className="flex items-center gap-1">
+              Rows per page:
               <select
                 value={limit}
                 onChange={(e) => { setLimit(Number(e.target.value)); setPage(1); }}
-                className="border border-gray-200 rounded px-2 py-1 text-xs"
+                className="border border-gray-200 rounded px-2 py-1"
               >
-                {[5, 10, 25, 50].map(n => <option key={n} value={n}>{n}</option>)}
+                {[5, 10, 25, 50].map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
-            </div>
-            <div>
-              {total === 0 ? '0' : (page - 1) * limit + 1}–{Math.min(page * limit, total)} of {total}
-            </div>
-            <div className="flex gap-1">
-              <button
-                onClick={() => handlePageChange(page - 1)}
-                disabled={page === 1}
-                className="px-2 py-1 rounded hover:bg-gray-100 disabled:opacity-40"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                </svg>
-              </button>
-              <button
-                onClick={() => handlePageChange(page + 1)}
-                disabled={page === totalPages}
-                className="px-2 py-1 rounded hover:bg-gray-100 disabled:opacity-40"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                </svg>
-              </button>
-            </div>
+            </label>
+            <div>{total === 0 ? 0 : (page - 1) * limit + 1}–{Math.min(page * limit, total)} of {total}</div>
+            <button onClick={() => setPage(page - 1)} disabled={page <= 1} aria-label="Previous page" className="px-2 text-lg disabled:opacity-40">‹</button>
+            <button onClick={() => setPage(page + 1)} disabled={page >= totalPages} aria-label="Next page" className="px-2 text-lg disabled:opacity-40">›</button>
           </div>
         </div>
       </div>
 
-      {/* Add/Edit Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto">
-            <h2 className="text-lg font-bold text-[#0A5C60] mb-4">
-              {editId ? 'Edit Supplier' : 'Add New Supplier'}
-            </h2>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Code *</label>
-                  <input type="text" required value={form.code}
-                    onChange={(e) => setForm({ ...form, code: e.target.value })}
-                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#0A5C60]"
-                    placeholder="e.g., SUP-001" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Name *</label>
-                  <input type="text" required value={form.name}
-                    onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#0A5C60]"
-                    placeholder="e.g., ABC Metals" />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Address</label>
-                <textarea rows="2" value={form.address}
-                  onChange={(e) => setForm({ ...form, address: e.target.value })}
-                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#0A5C60]"
-                  placeholder="Full address" />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Contact Person</label>
-                  <input type="text" value={form.contactPerson}
-                    onChange={(e) => setForm({ ...form, contactPerson: e.target.value })}
-                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#0A5C60]"
-                    placeholder="e.g., Ramesh" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Contact Number</label>
-                  <input type="text" value={form.contactNumber}
-                    onChange={(e) => setForm({ ...form, contactNumber: e.target.value })}
-                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#0A5C60]"
-                    placeholder="e.g., 9876543210" />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
-                <input type="email" value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#0A5C60]"
-                  placeholder="e.g., supplier@company.com" />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">GSTIN</label>
-                  <input type="text" value={form.gstin}
-                    onChange={(e) => setForm({ ...form, gstin: e.target.value })}
-                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#0A5C60]"
-                    placeholder="e.g., 27AAACH7409R1Z1" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">PAN</label>
-                  <input type="text" value={form.pan}
-                    onChange={(e) => setForm({ ...form, pan: e.target.value })}
-                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#0A5C60]"
-                    placeholder="e.g., ABCDE1234F" />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Type</label>
-                  <select value={form.type}
-                    onChange={(e) => setForm({ ...form, type: e.target.value })}
-                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#0A5C60]">
-                    <option value="Supplier">Supplier</option>
-                    <option value="Job Worker">Job Worker</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
-                  <select value={form.status}
-                    onChange={(e) => setForm({ ...form, status: e.target.value })}
-                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#0A5C60]">
-                    <option value="Active">Active</option>
-                    <option value="Inactive">Inactive</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowModal(false)}
-                  className="px-4 py-2 text-sm border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50">
-                  Cancel
-                </button>
-                <button type="submit"
-                  className="px-4 py-2 text-sm bg-[#0A5C60] text-white rounded-lg font-medium hover:bg-[#08484B]">
-                  {editId ? 'Update' : 'Save'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <Modal title={editId ? 'Edit Supplier' : 'Add New Supplier'} onClose={() => setShowModal(false)}>
+          <form onSubmit={handleSubmit}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {FIELDS.map((f) => {
+                const props = {
+                  value: form[f.key],
+                  onChange: (e) => setForm({ ...form, [f.key]: e.target.value }),
+                  className: inputClass
+                };
+                return (
+                  <label key={f.key} className={`block text-sm font-medium text-gray-700 ${f.wide ? 'sm:col-span-2' : ''}`}>
+                    <span className="block mb-1">{f.label}</span>
+                    {f.options ? (
+                      <select {...props}>{f.options.map((o) => <option key={o} value={o}>{o}</option>)}</select>
+                    ) : f.textarea ? (
+                      <textarea {...props} rows="2" placeholder={f.placeholder} />
+                    ) : (
+                      <input {...props} type={f.type || 'text'} required={f.required} placeholder={f.placeholder} />
+                    )}
+                  </label>
+                );
+              })}
+            </div>
+            <div className="flex justify-end gap-3 pt-5">
+              <button type="button" onClick={() => setShowModal(false)} className="px-5 py-2.5 text-sm border border-gray-300 rounded-lg text-gray-600 hover:bg-gray-50">
+                Cancel
+              </button>
+              <button type="submit" className={`${primaryBtn} px-5 py-2.5`}>{editId ? 'Update' : 'Save'}</button>
+            </div>
+          </form>
+        </Modal>
       )}
 
-      {/* View Modal */}
-      {showViewModal && viewRow && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-[#0A5C60]">Supplier Details</h2>
-              <button onClick={() => setShowViewModal(false)} className="text-gray-400 hover:text-gray-600">
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-            <div className="space-y-3 text-sm">
-              <div className="flex justify-between border-b pb-2"><span className="text-gray-500">Code:</span><span className="font-medium">{viewRow.code}</span></div>
-              <div className="flex justify-between border-b pb-2"><span className="text-gray-500">Name:</span><span className="font-medium">{viewRow.name}</span></div>
-              <div className="flex justify-between border-b pb-2"><span className="text-gray-500">Address:</span><span className="font-medium">{viewRow.address || '-'}</span></div>
-              <div className="flex justify-between border-b pb-2"><span className="text-gray-500">Contact Person:</span><span className="font-medium">{viewRow.contactPerson || '-'}</span></div>
-              <div className="flex justify-between border-b pb-2"><span className="text-gray-500">Contact Number:</span><span className="font-medium">{viewRow.contactNumber || '-'}</span></div>
-              <div className="flex justify-between border-b pb-2"><span className="text-gray-500">Email:</span><span className="font-medium">{viewRow.email || '-'}</span></div>
-              <div className="flex justify-between border-b pb-2"><span className="text-gray-500">GSTIN:</span><span className="font-medium">{viewRow.gstin || '-'}</span></div>
-              <div className="flex justify-between border-b pb-2"><span className="text-gray-500">PAN:</span><span className="font-medium">{viewRow.pan || '-'}</span></div>
-              <div className="flex justify-between border-b pb-2"><span className="text-gray-500">Type:</span><span className="font-medium">{viewRow.type || '-'}</span></div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Status:</span>
-                <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
-                  viewRow.status === 'Active' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
-                }`}>{viewRow.status}</span>
+      {viewRow && (
+        <Modal title="Supplier Details" onClose={() => setViewRow(null)}>
+          <div className="space-y-3 text-sm">
+            {FIELDS.map((f) => (
+              <div key={f.key} className="flex justify-between gap-6 border-b pb-2">
+                <span className="text-gray-500">{f.label.replace(' *', '')}:</span>
+                <span className="font-medium text-right break-all">{viewRow[f.key] || '-'}</span>
               </div>
-            </div>
-            <div className="flex justify-end mt-6">
-              <button onClick={() => setShowViewModal(false)}
-                className="px-4 py-2 text-sm bg-[#0A5C60] text-white rounded-lg font-medium hover:bg-[#08484B]">
-                Close
-              </button>
-            </div>
+            ))}
           </div>
-        </div>
+          <div className="flex justify-end mt-6">
+            <button onClick={() => setViewRow(null)} className={`${primaryBtn} px-5 py-2.5`}>Close</button>
+          </div>
+        </Modal>
       )}
     </div>
   );
