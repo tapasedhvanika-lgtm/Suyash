@@ -16,8 +16,15 @@ const UomMaster = () => {
   const [editId, setEditId] = useState(null);
   const [form, setForm] = useState({ code: '', name: '', category: '', status: 'Active' });
   const [openActionId, setOpenActionId] = useState(null);
+  const [selected, setSelected] = useState([]);
   const actionMenuRef = useRef(null);
   const token = localStorage.getItem('token');
+
+  const allSelected = rows.length > 0 && rows.every((r) => selected.includes(r._id));
+  const someSelected = rows.some((r) => selected.includes(r._id));
+  const toggleAll = () => setSelected(allSelected ? [] : rows.map((r) => r._id));
+  const toggleRow = (id) =>
+    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   // Close action menu on outside click
   useEffect(() => {
@@ -32,6 +39,7 @@ const UomMaster = () => {
 
   // Fetch on mount and when page/limit/search changes
   useEffect(() => {
+    setSelected([]);
     fetchData();
   }, [page, limit, search]);
 
@@ -104,6 +112,7 @@ const UomMaster = () => {
         headers: { Authorization: `Bearer ${token}` }
       });
       setOpenActionId(null);
+      setSelected((prev) => prev.filter((x) => x !== id));
       fetchData();
     } catch (err) {
       alert(err.response?.data?.message || 'Error deleting record');
@@ -114,35 +123,45 @@ const UomMaster = () => {
     if (newPage >= 1 && newPage <= totalPages) setPage(newPage);
   };
 
+  const inputClass =
+    'w-full border border-gray-200 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:border-[#0A5C60]';
+  const checkboxClass = 'w-[18px] h-[18px] align-middle cursor-pointer accent-[#0A5C60]';
+  const primaryBtn =
+    'bg-[#063C3F] text-white rounded-lg text-sm font-semibold hover:bg-[#0A5C60] transition';
+  const statusClass = (status) =>
+    `px-3 py-1 rounded-full text-xs font-medium ${
+      status === 'Active' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
+    }`;
+
   return (
-    <div className="p-6 bg-[#F8FFFC] min-h-screen">
+    <div
+      className="p-6 bg-[#F8FFFC] min-h-screen"
+      style={{ fontFamily: 'Roboto, Helvetica, Arial, sans-serif' }}
+    >
       {/* Header */}
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-[#0A5C60]">Unit of Measure</h1>
-        <p className="text-sm text-gray-500 mt-1">
+        <h1 className="text-2xl font-bold text-[#151C26]">Unit of Measure</h1>
+        <p className="text-sm text-gray-600 mt-1">
           Manage units of measure for procurement, stock, issue, production, and invoicing
         </p>
       </div>
 
       {/* Search + Add */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-5 flex items-center justify-between gap-4">
-        <div className="relative flex-1 max-w-md">
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="relative flex-1 max-w-xl">
           <input
             type="text"
             placeholder="Search by code, name, or category..."
             value={search}
             onChange={handleSearchChange}
-            className="w-full pl-10 pr-4 py-2.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:border-[#0A5C60]"
+            className="w-full h-[45px] pl-12 pr-4 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#0A5C60]"
           />
-          <svg className="w-5 h-5 text-gray-400 absolute left-3 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg className="w-5 h-5 text-gray-400 absolute left-4 top-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
         </div>
-        <button
-          onClick={handleOpenAdd}
-          className="flex items-center gap-2 bg-[#0A5C60] text-white px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-[#08484B] transition"
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <button onClick={handleOpenAdd} className={`${primaryBtn} flex items-center gap-3 px-6 h-[45px] shadow-sm`}>
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
           </svg>
           Add UOM
@@ -150,16 +169,25 @@ const UomMaster = () => {
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 relative">
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200 relative">
         <table className="w-full text-sm text-left">
           <thead>
-            <tr className="bg-[#0A5C60] text-white text-xs uppercase tracking-wide">
-              <th className="p-3 w-12">#</th>
-              <th className="p-3">Code</th>
-              <th className="p-3">Name</th>
-              <th className="p-3">Category</th>
-              <th className="p-3">Status</th>
-              <th className="p-3 text-right">Actions</th>
+            <tr className="bg-[#063C3F] text-white text-sm">
+              <th className="px-6 py-5 w-20 rounded-tl-xl">
+                <input
+                  type="checkbox"
+                  aria-label="Select all"
+                  checked={allSelected}
+                  ref={(el) => { if (el) el.indeterminate = someSelected && !allSelected; }}
+                  onChange={toggleAll}
+                  className={checkboxClass}
+                />
+              </th>
+              <th className="px-3 py-5 font-bold">Code</th>
+              <th className="px-3 py-5 font-bold">Name</th>
+              <th className="px-3 py-5 font-bold">Category</th>
+              <th className="px-3 py-5 font-bold">Status</th>
+              <th className="px-6 py-5 font-bold text-right rounded-tr-xl">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -172,26 +200,28 @@ const UomMaster = () => {
                 <td colSpan={6} className="p-10 text-center text-gray-400">No records found</td>
               </tr>
             ) : (
-              rows.map((row, idx) => (
-                <tr
-                  key={row._id}
-                  className={`${idx < rows.length - 1 ? 'border-b border-gray-100' : ''} hover:bg-[#F8FFFC] transition`}
-                >
-                  <td className="p-3 text-gray-500">{(page - 1) * limit + idx + 1}</td>
-                  <td className="p-3 font-medium text-[#151C26]">{row.code}</td>
-                  <td className="p-3 text-[#4B5568]">{row.name}</td>
-                  <td className="p-3 text-[#4B5568]">{row.category || '-'}</td>
-                  <td className="p-3">
-                    <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
-                      row.status === 'Active' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
-                    }`}>
-                      {row.status}
-                    </span>
+              rows.map((row) => (
+                <tr key={row._id} className="border-b border-gray-200 hover:bg-gray-50 transition">
+                  <td className="px-6 py-5">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${row.name}`}
+                      checked={selected.includes(row._id)}
+                      onChange={() => toggleRow(row._id)}
+                      className={checkboxClass}
+                    />
                   </td>
-                  <td className="p-3 text-right relative">
+                  <td className="px-3 py-5 font-bold text-[#151C26]">{row.code}</td>
+                  <td className="px-3 py-5 text-[#151C26]">{row.name}</td>
+                  <td className="px-3 py-5 text-[#151C26]">{row.category || '-'}</td>
+                  <td className="px-3 py-5">
+                    <span className={statusClass(row.status)}>{row.status}</span>
+                  </td>
+                  <td className="px-6 py-5 text-right relative">
                     <button
                       onClick={() => setOpenActionId(openActionId === row._id ? null : row._id)}
-                      className="p-1.5 rounded-md hover:bg-gray-100 text-gray-500"
+                      aria-label="Actions"
+                      className="p-1.5 rounded-md hover:bg-gray-100 text-gray-600"
                     >
                       <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
                         <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
@@ -201,11 +231,11 @@ const UomMaster = () => {
                     {openActionId === row._id && (
                       <div
                         ref={actionMenuRef}
-                        className="absolute right-2 mt-1 w-40 bg-white rounded-lg shadow-lg border border-gray-200 z-50 py-1"
+                        className="absolute right-6 top-14 w-44 bg-white rounded-lg shadow-lg border border-gray-200 z-50 py-1"
                       >
                         <button
                           onClick={() => handleOpenView(row)}
-                          className="w-full flex items-center gap-2 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50"
+                          className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50"
                         >
                           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -215,7 +245,7 @@ const UomMaster = () => {
                         </button>
                         <button
                           onClick={() => handleOpenEdit(row)}
-                          className="w-full flex items-center gap-2 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50"
+                          className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50"
                         >
                           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
@@ -224,7 +254,7 @@ const UomMaster = () => {
                         </button>
                         <button
                           onClick={() => handleDelete(row._id)}
-                          className="w-full flex items-center gap-2 px-3 py-2 text-xs text-red-600 hover:bg-red-50"
+                          className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50"
                         >
                           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -241,8 +271,11 @@ const UomMaster = () => {
         </table>
 
         {/* Pagination footer */}
-        <div className="flex items-center justify-between p-3 border-t border-gray-100 text-xs text-gray-500">
-          <div>Total: {total} record(s)</div>
+        <div className="flex items-center justify-between px-6 py-3 text-xs text-gray-500">
+          <div>
+            Total: {total} record(s)
+            {selected.length > 0 && ` | ${selected.length} selected`}
+          </div>
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1">
               <span>Rows per page:</span>
@@ -251,7 +284,7 @@ const UomMaster = () => {
                 onChange={(e) => { setLimit(Number(e.target.value)); setPage(1); }}
                 className="border border-gray-200 rounded px-2 py-1 text-xs"
               >
-                {[5, 10, 25, 50].map(n => <option key={n} value={n}>{n}</option>)}
+                {[5, 10, 25, 50].map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
             </div>
             <div>
@@ -261,6 +294,7 @@ const UomMaster = () => {
               <button
                 onClick={() => handlePageChange(page - 1)}
                 disabled={page === 1}
+                aria-label="Previous page"
                 className="px-2 py-1 rounded hover:bg-gray-100 disabled:opacity-40"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -269,7 +303,8 @@ const UomMaster = () => {
               </button>
               <button
                 onClick={() => handlePageChange(page + 1)}
-                disabled={page === totalPages}
+                disabled={page >= totalPages}
+                aria-label="Next page"
                 className="px-2 py-1 rounded hover:bg-gray-100 disabled:opacity-40"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -284,8 +319,8 @@ const UomMaster = () => {
       {/* Add/Edit Modal */}
       {showModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
-            <h2 className="text-lg font-bold text-[#0A5C60] mb-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-xl p-8 max-h-[90vh] overflow-y-auto">
+            <h2 className="text-xl font-bold text-[#151C26] mb-5">
               {editId ? 'Edit UOM' : 'Add New UOM'}
             </h2>
             <form onSubmit={handleSubmit} className="space-y-4">
@@ -294,7 +329,7 @@ const UomMaster = () => {
                 <input
                   type="text" required value={form.code}
                   onChange={(e) => setForm({ ...form, code: e.target.value })}
-                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#0A5C60]"
+                  className={inputClass}
                   placeholder="e.g., KG, PCS, MTR"
                 />
               </div>
@@ -303,7 +338,7 @@ const UomMaster = () => {
                 <input
                   type="text" required value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#0A5C60]"
+                  className={inputClass}
                   placeholder="e.g., Kilogram, Pieces, Meter"
                 />
               </div>
@@ -312,17 +347,12 @@ const UomMaster = () => {
                 <select
                   value={form.category}
                   onChange={(e) => setForm({ ...form, category: e.target.value })}
-                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#0A5C60]"
+                  className={`${inputClass} bg-white`}
                 >
                   <option value="">Select Category</option>
-                  <option value="Weight">Weight</option>
-                  <option value="Count">Count</option>
-                  <option value="Length">Length</option>
-                  <option value="Area">Area</option>
-                  <option value="Volume">Volume</option>
-                  <option value="Packaging">Packaging</option>
-                  <option value="Others">Others</option>
-                  <option value="Time">Time</option>
+                  {['Weight', 'Count', 'Length', 'Area', 'Volume', 'Packaging', 'Others', 'Time'].map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
                 </select>
               </div>
               <div>
@@ -330,23 +360,20 @@ const UomMaster = () => {
                 <select
                   value={form.status}
                   onChange={(e) => setForm({ ...form, status: e.target.value })}
-                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#0A5C60]"
+                  className={`${inputClass} bg-white`}
                 >
                   <option value="Active">Active</option>
                   <option value="Inactive">Inactive</option>
                 </select>
               </div>
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-3 pt-3">
                 <button
                   type="button" onClick={() => setShowModal(false)}
-                  className="px-4 py-2 text-sm border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50"
+                  className="px-5 py-2.5 text-sm border border-gray-300 rounded-lg text-gray-600 hover:bg-gray-50"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-sm bg-[#0A5C60] text-white rounded-lg font-medium hover:bg-[#08484B]"
-                >
+                <button type="submit" className={`${primaryBtn} px-5 py-2.5`}>
                   {editId ? 'Update' : 'Save'}
                 </button>
               </div>
@@ -358,42 +385,29 @@ const UomMaster = () => {
       {/* View Modal */}
       {showViewModal && viewRow && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-[#0A5C60]">UOM Details</h2>
-              <button onClick={() => setShowViewModal(false)} className="text-gray-400 hover:text-gray-600">
+              <h2 className="text-lg font-bold text-[#151C26]">UOM Details</h2>
+              <button onClick={() => setShowViewModal(false)} aria-label="Close" className="text-gray-400 hover:text-gray-600">
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
               </button>
             </div>
             <div className="space-y-3 text-sm">
-              <div className="flex justify-between border-b pb-2">
-                <span className="text-gray-500">Code:</span>
-                <span className="font-medium">{viewRow.code}</span>
-              </div>
-              <div className="flex justify-between border-b pb-2">
-                <span className="text-gray-500">Name:</span>
-                <span className="font-medium">{viewRow.name}</span>
-              </div>
-              <div className="flex justify-between border-b pb-2">
-                <span className="text-gray-500">Category:</span>
-                <span className="font-medium">{viewRow.category || '-'}</span>
-              </div>
+              {[['Code', viewRow.code], ['Name', viewRow.name], ['Category', viewRow.category || '-']].map(([label, value]) => (
+                <div key={label} className="flex justify-between border-b pb-2">
+                  <span className="text-gray-500">{label}:</span>
+                  <span className="font-medium">{value}</span>
+                </div>
+              ))}
               <div className="flex justify-between">
                 <span className="text-gray-500">Status:</span>
-                <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
-                  viewRow.status === 'Active' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
-                }`}>
-                  {viewRow.status}
-                </span>
+                <span className={statusClass(viewRow.status)}>{viewRow.status}</span>
               </div>
             </div>
             <div className="flex justify-end mt-6">
-              <button
-                onClick={() => setShowViewModal(false)}
-                className="px-4 py-2 text-sm bg-[#0A5C60] text-white rounded-lg font-medium hover:bg-[#08484B]"
-              >
+              <button onClick={() => setShowViewModal(false)} className={`${primaryBtn} px-5 py-2.5`}>
                 Close
               </button>
             </div>
@@ -405,3 +419,4 @@ const UomMaster = () => {
 };
 
 export default UomMaster;
+

@@ -1,8 +1,12 @@
 ﻿// Frontend/src/pages/orderflowmaster/bommaster/BomMaster.jsx
-import { useCallback, useEffect, useState } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import axios from 'axios';
+import BASE_URL from '../../../config/Config';
 
-const BASE = (import.meta.env.VITE_API_URL || 'http://localhost:5009').replace(/\/(api\/?)?$/, '');
-const ROOT = `${BASE}/api/order-flow`;
+const FONT = { fontFamily: 'Roboto, Helvetica, Arial, sans-serif' };
+
+const ROOT = `${BASE_URL}/api/order-flow`;
 const API = `${ROOT}/bom`;
 const getToken = () => localStorage.getItem('token');
 
@@ -11,16 +15,18 @@ const EMPTY = { product: '', version: 'V1', effectiveDate: '', remarks: '', stat
 const PAGE_SIZES = [5, 10, 25, 50];
 
 async function request(url, options = {}) {
-  const res = await fetch(url, {
-    ...options,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+  const token = getToken();
+  const res = await axios({
+    url,
+    method: options.method || 'GET',
+    data: options.body ? JSON.parse(options.body) : undefined,
+    params: options.params,
+    headers: { Authorization: `Bearer ${token}` },
+    signal: options.signal,
   });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.message || `Request failed (${res.status})`);
-  return body;
+  return res.data;
 }
 
-// Reads every page. Works with { data, pagination } and with { rows, total } (Product)
 async function fetchAll(path) {
   const all = [];
   let page = 1;
@@ -41,69 +47,112 @@ const label = (item) => (item ? [item.code, item.name].filter(Boolean).join(' - 
 const showDate = (d) => (d ? new Date(d).toLocaleDateString('en-GB', { timeZone: 'UTC' }) : '-');
 
 const CSS = `
-.bm-page { padding: 18px 24px 32px; color: #334155; }
-.bm-page h1 { margin: 0 0 4px; font-size: 24px; font-weight: 700; color: #0b5c60; }
+.bm-page { padding: 24px 32px; color: #334155; }
+.bm-page h1 { margin: 0 0 4px; font-size: 24px; font-weight: 700; color: #151C26; }
 .bm-sub { margin: 0 0 20px; color: #64748b; font-size: 14px; }
-.bm-card { background: #fff; border-radius: 14px; box-shadow: 0 1px 6px rgba(15,23,42,.08); margin-bottom: 20px; overflow: hidden; }
+.bm-card { background: #fff; border-radius: 12px; border: 1px solid #e5e7eb; box-shadow: 0 1px 3px rgba(0,0,0,0.04); margin-bottom: 20px; overflow: visible; }
 .bm-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 16px; }
+.bm-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; flex: 1; }
 .bm-search { position: relative; width: 100%; max-width: 448px; }
 .bm-search svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: #94a3b8; }
-.bm-page input, .bm-page select { box-sizing: border-box; width: 100%; height: 42px; padding: 0 14px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff; font: inherit; font-size: 14px; color: #334155; }
+.bm-page input, .bm-page select { box-sizing: border-box; width: 100%; height: 42px; padding: 0 14px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; font: inherit; font-size: 14px; color: #334155; }
 .bm-page .bm-search input { padding-left: 42px; }
 .bm-page input:focus, .bm-page select:focus { outline: none; border-color: #0b5c60; box-shadow: 0 0 0 3px rgba(11,92,96,.14); }
-.bm-page button { padding: 9px 18px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff; font: inherit; font-size: 14px; font-weight: 600; color: #334155; cursor: pointer; }
+.bm-page button { padding: 9px 18px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; font: inherit; font-size: 14px; font-weight: 600; color: #334155; cursor: pointer; }
 .bm-page button:disabled { opacity: .35; cursor: default; }
 .bm-page button:focus-visible { outline: 2px solid #14918f; outline-offset: 2px; }
-.bm-page .bm-btn { min-height: 40px; background: #0b5c60; border-color: #0b5c60; color: #fff; }
+.bm-page .bm-btn { min-height: 40px; background: #063C3F; border-color: #063C3F; color: #fff; }
 .bm-scroll { overflow-x: auto; }
 .bm-page table { width: 100%; border-collapse: collapse; font-size: 14px; }
-.bm-page th { background: #0b5c60; color: #fff; text-align: left; padding: 12px; font-size: 13px; text-transform: uppercase; white-space: nowrap; }
-.bm-page td { padding: 13px 12px; border-bottom: 1px solid #f1f5f9; }
+.bm-page th { background: #063C3F; color: #fff; text-align: left; padding: 14px 12px; font-size: 12px; text-transform: uppercase; white-space: nowrap; letter-spacing: 0.02em; }
+.bm-page td { padding: 14px 12px; border-bottom: 1px solid #f1f5f9; }
 .bm-page th:last-child, .bm-page td:last-child { text-align: right; }
 .bm-page tbody tr:hover { background: #f8fcfc; }
-.bm-page td.bm-name { color: #0f172a; font-weight: 600; }
+.bm-page td.bm-name { color: #151C26; font-weight: 700; }
 .bm-page td.bm-empty { text-align: center; color: #64748b; padding: 44px; }
-.bm-badge { display: inline-block; padding: 3px 12px; border-radius: 20px; font-size: 12px; background: #dcfce7; color: #15803d; }
+.bm-badge { display: inline-block; padding: 3px 12px; border-radius: 20px; font-size: 12px; background: #dcfce7; color: #15803d; font-weight: 500; }
 .bm-badge.off { background: #fee2e2; color: #991b1b; }
 .bm-page button.bm-dots { border: none; background: transparent; font-size: 20px; line-height: 1; padding: 0 10px; color: #475569; }
 .bm-backdrop { position: fixed; inset: 0; z-index: 1500; }
 .bm-menu { position: fixed; z-index: 1501; width: 140px; padding: 6px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 8px 24px rgba(15,23,42,.16); }
-.bm-page .bm-menu button { display: block; width: 100%; border: none; text-align: left; padding: 8px 12px; }
-.bm-page button.danger { color: #b91c1c; }
-.bm-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 12px; color: #64748b; font-size: 12px; }
+.bm-menu button { display: block; width: 100%; border: none; text-align: left; padding: 8px 12px; font-size: 13px; cursor: pointer; background: transparent; color: #374151; }
+.bm-menu button:hover { background: #f3f4f6; }
+.bm-menu button.danger { color: #b91c1c; }
+.bm-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 16px; color: #64748b; font-size: 12px; }
 .bm-pager, .bm-pager label { display: flex; align-items: center; gap: 10px; }
 .bm-pager { gap: 16px; }
 .bm-page .bm-pager select { width: 56px; height: 28px; padding: 0 6px; font-size: 12px; }
 .bm-page .bm-pager button { border: none; background: transparent; font-size: 20px; line-height: 1; padding: 2px 10px; }
-.bm-error { margin: 0 0 14px; padding: 10px 14px; border-radius: 9px; background: #fef2f2; color: #991b1b; font-size: 14px; }
-.bm-overlay { position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; padding: 16px; background: rgba(15,23,42,.55); }
-.bm-modal { box-sizing: border-box; width: 100%; max-width: 720px; max-height: 90vh; overflow-y: auto; padding: 0 24px; border-radius: 14px; background: #fff; }
-.bm-modal h2 { margin: 0 -24px; padding: 18px 24px; color: #fff; font-size: 20px; background: linear-gradient(120deg, #06393c, #00a9c7 55%, #06393c); }
-.bm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; margin-top: 20px; }
-.bm-grid label { display: grid; gap: 7px; font-size: 13px; font-weight: 600; color: #475569; }
-.bm-view { margin-top: 20px; }
-.bm-view p { margin: 0; }
-.bm-view small { display: block; color: #64748b; }
-.bm-modal-actions { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 10px; margin: 22px -24px 0; padding: 14px 24px; border-top: 1px solid #e2e8f0; background: #fff; }
-@media (max-width: 700px) {
-  .bm-page { padding: 18px 12px; }
-  .bm-grid { grid-template-columns: 1fr; }
-}
-.bm-filters { display: flex; flex-wrap: wrap; gap: 12px; flex: 1; }
-.bm-page .bm-filters select { width: 160px; }
-.bm-page .bm-modal h2 { color: #fff; }
-.bm-page .bm-full { grid-column: 1 / -1; }
-.bm-page textarea { box-sizing: border-box; width: 100%; padding: 10px 14px; border: 1px solid #e2e8f0; border-radius: 9px; font: inherit; font-size: 14px; color: #334155; resize: vertical; }
-.bm-page textarea:focus { outline: none; border-color: #0b5c60; box-shadow: 0 0 0 3px rgba(11,92,96,.14); }
-.bm-page .bm-grid label.bm-check { display: flex; align-items: center; gap: 10px; }
-.bm-page .bm-check input { width: 18px; height: 18px; accent-color: #0b5c60; }
-.bm-hint { font-weight: 400; color: #b45309; }
+.bm-error { margin: 0 0 14px; padding: 10px 14px; border-radius: 8px; background: #fef2f2; color: #991b1b; font-size: 14px; }
 .bm-section { margin: 22px 0 10px; font-size: 15px; font-weight: 700; color: #0b5c60; }
 .bm-line { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 10px; margin-bottom: 10px; }
 .bm-page button.bm-remove { color: #b91c1c; }
 .bm-view-table { margin-top: 20px; }
-@media (max-width: 700px) { .bm-line { grid-template-columns: 1fr; } }
 `;
+
+// Modal rendered into body with CSS included so styles never break
+const Modal = ({ title, onClose, children }) =>
+  createPortal(
+    <>
+      <style>{CSS}</style>
+      <div
+        style={{
+          ...FONT,
+          position: 'fixed',
+          inset: 0,
+          zIndex: 9999,
+          background: 'rgba(15,23,42,0.55)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '88px 16px 16px',
+        }}
+      >
+        <div
+          style={{
+            background: '#fff',
+            borderRadius: 16,
+            boxShadow: '0 20px 50px rgba(0,0,0,.25)',
+            width: '100%',
+            maxWidth: 720,
+            maxHeight: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '16px 24px',
+              borderBottom: '1px solid #e5e7eb',
+            }}
+          >
+            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#151C26' }}>{title}</h2>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              style={{
+                border: 'none',
+                background: 'transparent',
+                fontSize: 24,
+                lineHeight: 1,
+                color: '#9ca3af',
+                cursor: 'pointer',
+              }}
+            >
+              ×
+            </button>
+          </div>
+          <div style={{ padding: 24, overflowY: 'auto' }}>{children}</div>
+        </div>
+      </div>
+    </>,
+    document.body
+  );
 
 export default function BomMaster() {
   const [search, setSearch] = useState('');
@@ -117,6 +166,20 @@ export default function BomMaster() {
   const [saving, setSaving] = useState(false);
   const [menu, setMenu] = useState(null);
   const [view, setView] = useState(null);
+  const [selected, setSelected] = useState([]);
+  const actionMenuRef = useRef(null);
+
+  useEffect(() => { setSelected([]); }, [result]);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (actionMenuRef.current && !actionMenuRef.current.contains(e.target)) {
+        setMenu(null);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -135,7 +198,7 @@ export default function BomMaster() {
       if (query.page > data.totalPages) setQuery((q) => ({ ...q, page: data.totalPages }));
       else setResult(data);
     } catch (e) {
-      if (e.name !== 'AbortError') setError(e.message);
+      if (e.name !== 'AbortError' && e.name !== 'CanceledError') setError(e.message);
     }
     if (!signal?.aborted) setLoading(false);
   }, [query]);
@@ -146,7 +209,6 @@ export default function BomMaster() {
     return () => controller.abort();
   }, [load]);
 
-  // Each list loads separately, so one failure does not empty the others
   const loadLists = useCallback(async () => {
     const sources = [
       ['products', 'product'],
@@ -195,7 +257,6 @@ export default function BomMaster() {
       components: f.components.map((line, i) => {
         if (i !== index) return line;
         const next = { ...line, [key]: value };
-        // Fill the unit from the selected raw material
         if (key === 'rawMaterial') next.uom = lists.materials.find((m) => m._id === value)?.uom || '';
         return next;
       }),
@@ -230,9 +291,8 @@ export default function BomMaster() {
     }
   };
 
-  // Active records, plus whatever is already selected
-  const options = (items, selected) =>
-    items.filter((x) => x.status !== 'Inactive' || x._id === selected);
+  const options = (items, selectedId) =>
+    items.filter((x) => x.status !== 'Inactive' || x._id === selectedId);
   const unitNames = (current) => {
     const names = lists.uoms.filter((u) => u.status !== 'Inactive').map((u) => u.name);
     if (current) names.push(current);
@@ -243,205 +303,252 @@ export default function BomMaster() {
   const from = result.total ? (query.page - 1) * query.limit + 1 : 0;
   const to = Math.min(query.page * query.limit, result.total);
 
-  return (
-    <div className="bm-page">
-      <style>{CSS}</style>
-      <h1>Bill of Materials</h1>
-      <p className="bm-sub">Map products to raw materials with quantities, units, version and effective date.</p>
+  const allSelected = result.data.length > 0 && selected.length === result.data.length;
+  const someSelected = selected.length > 0 && !allSelected;
+  const toggleAll = () => setSelected(allSelected ? [] : result.data.map((r) => r._id));
+  const toggleRow = (id) =>
+    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
-      <div className="bm-card bm-toolbar">
-        <div className="bm-filters">
-          <div className="bm-search">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="11" cy="11" r="7" />
-              <path d="M21 21l-4.3-4.3" />
-            </svg>
+  const inputClass =
+    'w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-[#0A5C60]';
+  const primaryBtn =
+    'bg-[#063C3F] text-white rounded-lg text-sm font-semibold hover:bg-[#0A5C60] transition';
+
+  return (
+    <div className="p-6 bg-[#F8FFFC] min-h-screen" style={FONT}>
+      <style>{CSS}</style>
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold text-[#151C26]">Bill of Materials</h1>
+        <p className="text-sm text-gray-600 mt-1">
+          Map products to raw materials with quantities, units, version and effective date.
+        </p>
+      </div>
+
+      {/* Toolbar */}
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-4 flex-1">
+          <div className="relative flex-1 min-w-[240px] max-w-xl">
             <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              type="text"
               placeholder="Search by product, raw material, version..."
-              aria-label="Search BOM"
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setQuery((q) => ({ ...q, page: 1 })); }}
+              className="w-full h-[45px] pl-12 pr-4 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#0A5C60]"
             />
+            <svg className="w-5 h-5 text-gray-400 absolute left-4 top-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
           </div>
           <select
             value={query.status}
             aria-label="Filter by status"
             onChange={(e) => setQuery((q) => ({ ...q, status: e.target.value, page: 1 }))}
+            className="h-[45px] px-4 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:border-[#0A5C60]"
           >
             <option value="">All Status</option>
             <option value="Active">Active</option>
             <option value="Inactive">Inactive</option>
           </select>
         </div>
-        <button className="bm-btn" onClick={() => openForm()}>+ Add BOM</button>
+        <button onClick={() => openForm()} className={`${primaryBtn} flex items-center gap-3 px-6 h-[45px]`}>
+          <span className="text-xl leading-none">+</span> Add BOM
+        </button>
       </div>
 
       {error && <p className="bm-error" role="alert">{error}</p>}
 
-      <div className="bm-card">
-        <div className="bm-scroll">
-          <table>
-            <thead>
+      {/* Table */}
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200">
+        <table className="w-full text-sm text-left">
+          <thead>
+            <tr className="bg-[#063C3F] text-white">
+              <th className="px-6 py-5 w-20 rounded-tl-xl">
+                <input
+                  type="checkbox"
+                  aria-label="Select all"
+                  checked={allSelected}
+                  ref={(el) => { if (el) el.indeterminate = someSelected; }}
+                  onChange={toggleAll}
+                  className="w-[18px] h-[18px] align-middle cursor-pointer accent-[#0A5C60]"
+                />
+              </th>
+              {['Product', 'Version', 'Effective Date', 'Components', 'Status'].map((h) => (
+                <th key={h} className="px-3 py-5 font-bold">{h}</th>
+              ))}
+              <th className="px-6 py-5 font-bold text-right rounded-tr-xl">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading || result.data.length === 0 ? (
               <tr>
-                <th>#</th>
-                <th>Product</th>
-                <th>Version</th>
-                <th>Effective Date</th>
-                <th>Components</th>
-                <th>Status</th>
-                <th>Actions</th>
+                <td colSpan={7} className="p-10 text-center text-gray-400">
+                  {loading ? 'Loading...' : 'No records found'}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {loading || !result.data.length ? (
-                <tr>
-                  <td colSpan="7" className="bm-empty">{loading ? 'Loading...' : 'No records found'}</td>
+            ) : (
+              result.data.map((row) => (
+                <tr key={row._id} className="border-b border-gray-200 hover:bg-gray-50 transition">
+                  <td className="px-6 py-5">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${label(row.product)}`}
+                      checked={selected.includes(row._id)}
+                      onChange={() => toggleRow(row._id)}
+                      className="w-[18px] h-[18px] align-middle cursor-pointer accent-[#0A5C60]"
+                    />
+                  </td>
+                  <td className="px-3 py-5 font-bold text-[#151C26]">{label(row.product)}</td>
+                  <td className="px-3 py-5 text-[#151C26]">{row.version}</td>
+                  <td className="px-3 py-5 text-[#151C26]">{showDate(row.effectiveDate)}</td>
+                  <td className="px-3 py-5 text-[#151C26]">{row.components.length}</td>
+                  <td className="px-3 py-5">
+                    <span className={`px-3 py-1 rounded-full text-xs font-medium ${row.status === 'Active' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                      {row.status}
+                    </span>
+                  </td>
+                  <td className="px-6 py-5 text-right relative">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const box = e.currentTarget.getBoundingClientRect();
+                        setMenu(menu?.row?._id === row._id ? null : { row, top: box.bottom + 4, left: box.right - 140 });
+                      }}
+                      aria-label="Actions"
+                      className="px-2 text-xl font-bold text-gray-600 rounded-md hover:bg-gray-100"
+                    >
+                      ⋮
+                    </button>
+                  </td>
                 </tr>
-              ) : (
-                result.data.map((r, i) => (
-                  <tr key={r._id}>
-                    <td>{from + i}</td>
-                    <td className="bm-name">{label(r.product)}</td>
-                    <td>{r.version}</td>
-                    <td>{showDate(r.effectiveDate)}</td>
-                    <td>{r.components.length}</td>
-                    <td>
-                      <span className={`bm-badge ${r.status === 'Active' ? '' : 'off'}`}>{r.status}</span>
-                    </td>
-                    <td>
-                      <button
-                        className="bm-dots"
-                        aria-label={`Actions for ${label(r.product)}`}
-                        onClick={(e) => {
-                          const box = e.currentTarget.getBoundingClientRect();
-                          setMenu({ row: r, top: box.bottom + 4, left: box.right - 140 });
-                        }}
-                      >
-                        ⋮
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+              ))
+            )}
+          </tbody>
+        </table>
 
-        <div className="bm-footer">
-          <span>Total: {result.total} record(s)</span>
-          <div className="bm-pager">
-            <label>
+        <div className="flex items-center justify-between px-6 py-3 text-xs text-gray-500">
+          <div>
+            Total: {result.total} record(s)
+            {selected.length > 0 && ` | ${selected.length} selected`}
+          </div>
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-1">
               Rows per page:
               <select
                 value={query.limit}
                 onChange={(e) => setQuery((q) => ({ ...q, page: 1, limit: Number(e.target.value) }))}
+                className="border border-gray-200 rounded px-2 py-1"
               >
                 {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
             </label>
-            <span>{from}–{to} of {result.total}</span>
-            <button aria-label="Previous page" disabled={loading || query.page <= 1} onClick={() => goTo(query.page - 1)}>‹</button>
-            <button aria-label="Next page" disabled={loading || query.page >= result.totalPages} onClick={() => goTo(query.page + 1)}>›</button>
+            <div>{result.total === 0 ? 0 : (query.page - 1) * query.limit + 1}–{Math.min(query.page * query.limit, result.total)} of {result.total}</div>
+            <button onClick={() => goTo(query.page - 1)} disabled={loading || query.page <= 1} aria-label="Previous page" className="px-2 text-lg disabled:opacity-40">‹</button>
+            <button onClick={() => goTo(query.page + 1)} disabled={loading || query.page >= result.totalPages} aria-label="Next page" className="px-2 text-lg disabled:opacity-40">›</button>
           </div>
         </div>
       </div>
 
-      {menu && (
-        <>
-          <div className="bm-backdrop" onClick={() => setMenu(null)} onWheel={() => setMenu(null)} />
-          <div className="bm-menu" style={{ top: menu.top, left: menu.left }}>
-            <button onClick={() => { setView(menu.row); setMenu(null); }}>View</button>
-            <button onClick={() => { openForm(menu.row); setMenu(null); }}>Edit</button>
-            <button className="danger" onClick={() => { remove(menu.row); setMenu(null); }}>Delete</button>
-          </div>
-        </>
-      )}
+      {/* 3-dot Action Menu */}
+      {menu &&
+        createPortal(
+          <>
+            <style>{CSS}</style>
+            <div className="bm-backdrop" onClick={() => setMenu(null)} onWheel={() => setMenu(null)} />
+            <div ref={actionMenuRef} className="bm-menu" style={{ top: menu.top, left: menu.left }}>
+              <button onClick={() => { setView(menu.row); setMenu(null); }}>View Details</button>
+              <button onClick={() => { openForm(menu.row); setMenu(null); }}>Edit</button>
+              <button className="danger" onClick={() => { remove(menu.row); setMenu(null); }}>Delete</button>
+            </div>
+          </>,
+          document.body
+        )}
 
+      {/* View Modal */}
       {view && (
-        <div className="bm-overlay">
-          <div className="bm-modal">
-            <h2>BOM Details</h2>
-            <div className="bm-grid bm-view">
-              {[
-                ['Product', label(view.product)],
-                ['Version', view.version],
-                ['Effective Date', showDate(view.effectiveDate)],
-                ['Status', view.status],
-                ['Remarks', view.remarks],
-              ].map(([k, v]) => (
-                <p key={k}><small>{k}</small>{v || '-'}</p>
-              ))}
-            </div>
-            <div className="bm-scroll bm-view-table">
-              <table>
-                <thead>
-                  <tr><th>Raw Material</th><th>Quantity</th><th>UOM</th></tr>
-                </thead>
-                <tbody>
-                  {view.components.map((c, i) => (
-                    <tr key={i}>
-                      <td>{label(c.rawMaterial)}</td>
-                      <td>{c.quantity}</td>
-                      <td>{c.uom}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="bm-modal-actions">
-              <button onClick={() => setView(null)}>Close</button>
-            </div>
+        <Modal title="BOM Details" onClose={() => setView(null)}>
+          <div className="bm-grid bm-view">
+            {[
+              ['Product', label(view.product)],
+              ['Version', view.version],
+              ['Effective Date', showDate(view.effectiveDate)],
+              ['Status', view.status],
+              ['Remarks', view.remarks],
+            ].map(([k, v]) => (
+              <p key={k}><small>{k}</small>{v || '-'}</p>
+            ))}
           </div>
-        </div>
+          <div className="bm-scroll bm-view-table">
+            <table>
+              <thead>
+                <tr><th>Raw Material</th><th>Quantity</th><th>UOM</th></tr>
+              </thead>
+              <tbody>
+                {view.components.map((c, i) => (
+                  <tr key={i}>
+                    <td>{label(c.rawMaterial)}</td>
+                    <td>{c.quantity}</td>
+                    <td>{c.uom}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex justify-end mt-6">
+            <button onClick={() => setView(null)} className={`${primaryBtn} px-5 py-2.5`}>Close</button>
+          </div>
+        </Modal>
       )}
 
+      {/* Add / Edit Modal */}
       {form && (
-        <div className="bm-overlay">
-          <form className="bm-modal" onSubmit={save}>
-            <h2>{form._id ? 'Edit' : 'Add'} Bill of Materials</h2>
-            <div className="bm-grid">
-              <label>
-                Product *
-                <select required value={form.product} onChange={(e) => change('product', e.target.value)}>
+        <Modal title={form._id ? 'Edit Bill of Materials' : 'Add New Bill of Materials'} onClose={() => setForm(null)}>
+          <form onSubmit={save}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className="block text-sm font-medium text-gray-700">
+                <span className="block mb-1">Product *</span>
+                <select required value={form.product} onChange={(e) => change('product', e.target.value)} className={inputClass}>
                   <option value="">Select Product</option>
                   {options(lists.products, form.product).map((p) => (
                     <option key={p._id} value={p._id}>{label(p)}</option>
                   ))}
                 </select>
               </label>
-              <label>
-                Version *
-                <input required value={form.version} onChange={(e) => change('version', e.target.value)} />
+
+              <label className="block text-sm font-medium text-gray-700">
+                <span className="block mb-1">Version *</span>
+                <input required value={form.version} onChange={(e) => change('version', e.target.value)} className={inputClass} />
               </label>
-              <label>
-                Effective Date *
-                <input type="date" required value={form.effectiveDate} onChange={(e) => change('effectiveDate', e.target.value)} />
+
+              <label className="block text-sm font-medium text-gray-700">
+                <span className="block mb-1">Effective Date *</span>
+                <input type="date" required value={form.effectiveDate} onChange={(e) => change('effectiveDate', e.target.value)} className={inputClass} />
               </label>
-              <label>
-                Status *
-                <select value={form.status} onChange={(e) => change('status', e.target.value)}>
+
+              <label className="block text-sm font-medium text-gray-700">
+                <span className="block mb-1">Status *</span>
+                <select value={form.status} onChange={(e) => change('status', e.target.value)} className={inputClass}>
                   <option value="Active">Active</option>
                   <option value="Inactive">Inactive</option>
                 </select>
               </label>
-              <label className="bm-full">
-                Remarks
-                <textarea rows="2" value={form.remarks} onChange={(e) => change('remarks', e.target.value)} />
+
+              <label className="block text-sm font-medium text-gray-700 sm:col-span-2">
+                <span className="block mb-1">Remarks</span>
+                <textarea rows="2" value={form.remarks} onChange={(e) => change('remarks', e.target.value)} className={inputClass} />
               </label>
             </div>
 
             <p className="bm-section">Raw Materials (quantity needed for 1 unit of product)</p>
             {form.components.map((line, i) => (
               <div className="bm-line" key={i}>
-                <select required aria-label="Raw material" value={line.rawMaterial} onChange={(e) => changeLine(i, 'rawMaterial', e.target.value)}>
+                <select required aria-label="Raw material" value={line.rawMaterial} onChange={(e) => changeLine(i, 'rawMaterial', e.target.value)} className={inputClass}>
                   <option value="">Select Raw Material</option>
                   {options(lists.materials, line.rawMaterial).map((m) => (
                     <option key={m._id} value={m._id}>{label(m)}</option>
                   ))}
                 </select>
-                <input type="number" required min="0.001" step="0.001" aria-label="Quantity" placeholder="Quantity" value={line.quantity} onChange={(e) => changeLine(i, 'quantity', e.target.value)} />
-                <select required aria-label="Unit of measure" value={line.uom} onChange={(e) => changeLine(i, 'uom', e.target.value)}>
+                <input type="number" required min="0.001" step="0.001" aria-label="Quantity" placeholder="Quantity" value={line.quantity} onChange={(e) => changeLine(i, 'quantity', e.target.value)} className={inputClass} />
+                <select required aria-label="Unit of measure" value={line.uom} onChange={(e) => changeLine(i, 'uom', e.target.value)} className={inputClass}>
                   <option value="">Select UOM</option>
                   {unitNames(line.uom).map((u) => <option key={u} value={u}>{u}</option>)}
                 </select>
@@ -461,14 +568,16 @@ export default function BomMaster() {
             </button>
 
             {formError && <p className="bm-error" role="alert">{formError}</p>}
-            <div className="bm-modal-actions">
-              <button type="button" onClick={() => setForm(null)}>Cancel</button>
-              <button className="bm-btn" disabled={saving}>
-                {saving ? 'Saving...' : form._id ? 'Save' : 'Create BOM'}
+            <div className="flex justify-end gap-3 pt-5">
+              <button type="button" onClick={() => setForm(null)} className="px-5 py-2.5 text-sm border border-gray-300 rounded-lg text-gray-600 hover:bg-gray-50">
+                Cancel
+              </button>
+              <button type="submit" disabled={saving} className={`${primaryBtn} px-5 py-2.5`}>
+                {saving ? 'Saving...' : form._id ? 'Update' : 'Save'}
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
     </div>
   );
