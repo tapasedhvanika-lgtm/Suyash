@@ -1,4 +1,4 @@
-﻿// VERSION 8
+﻿// VERSION 9
 import React, { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
@@ -101,10 +101,14 @@ const ProductMaster = () => {
 
   useEffect(() => {
     axios
-      .get(UOM_API, { ...auth(), params: { limit: 500 } })
+      .get(UOM_API, { ...auth(), params: { limit: 500, status: 'Active' } })
       .then(({ data }) => {
         const list = Array.isArray(data) ? data : data.data || data.rows || [];
-        setUoms(list.map((u) => u.name || u.code || u.uomName).filter(Boolean));
+        const names = list
+          .filter((u) => u.status !== 'Inactive')
+          .map((u) => u.name || u.code || u.uomName)
+          .filter(Boolean);
+        setUoms([...new Set(names)]);
       })
       .catch(showError);
   }, []);
@@ -156,9 +160,9 @@ const ProductMaster = () => {
     }
   };
 
-  const handleDeactivate = async (row) => {
+  const handleDelete = async (row) => {
     setMenu(null);
-    if (!window.confirm(`Deactivate product "${row.name}"?`)) return;
+    if (!window.confirm(`Permanently delete product "${row.name}"?`)) return;
     try {
       await axios.delete(`${API}/${row._id}`, auth());
       fetchData();
@@ -173,16 +177,18 @@ const ProductMaster = () => {
   const toggleOne = (id) =>
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
-  const deactivateSelected = async () => {
-    if (!window.confirm(`Deactivate ${selected.length} product(s)?`)) return;
-    try {
-      await Promise.all(selected.map((id) => axios.delete(`${API}/${id}`, auth())));
-    } catch (err) {
-      showError(err);
-    }
+  const deleteSelected = async () => {
+    if (!window.confirm(`Permanently delete ${selected.length} product(s)?`)) return;
+    const results = await Promise.allSettled(selected.map((id) => axios.delete(`${API}/${id}`, auth())));
+    const failed = results.filter((r) => r.status === 'rejected');
+    if (failed.length) showError(failed[0].reason);
     fetchData();
   };
+
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+
+  // Active units, plus the one already saved on this product
+  const unitList = form.uom && !uoms.includes(form.uom) ? [...uoms, form.uom] : uoms;
 
   const select = (key, label, options) => (
     <label>
@@ -212,7 +218,7 @@ const ProductMaster = () => {
           onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
         <div style={{ display: 'flex', gap: 10 }}>
           {selected.length > 0 && (
-            <button className="btn light" onClick={deactivateSelected}>Deactivate ({selected.length})</button>
+            <button className="btn light" onClick={deleteSelected}>Delete ({selected.length})</button>
           )}
           <button className="btn" onClick={() => open('add')}>+ Add Product</button>
         </div>
@@ -265,7 +271,7 @@ const ProductMaster = () => {
           <div className="menu" style={{ top: menu.top, right: menu.right }} onClick={(e) => e.stopPropagation()}>
             <button onClick={() => open('view', menu.row)}><Icon name="view" />View Details</button>
             <button onClick={() => open('edit', menu.row)}><Icon name="edit" />Edit</button>
-            {menu.row.status !== 'Inactive' && <button className="danger" onClick={() => handleDeactivate(menu.row)}><Icon name="remove" />Deactivate</button>}
+            <button className="danger" onClick={() => handleDelete(menu.row)}><Icon name="remove" />Delete</button>
           </div>
         </div>
       )}
@@ -302,8 +308,8 @@ const ProductMaster = () => {
           <form onSubmit={handleSubmit}>
             <div className="head">
               <div>
-                <h2>{view ? 'Product Details' : editId ? 'Edit Product' : 'Add Product'}</h2>
-                <p>{view ? 'Product information' : 'Record semi finished and finished product details.'}</p>
+                <h2>{editId ? 'Edit Product' : 'Add Product'}</h2>
+                <p>Record semi finished and finished product details.</p>
               </div>
               <button type="button" className="x" aria-label="Close" onClick={() => setModal(null)}>✕</button>
             </div>
@@ -316,17 +322,17 @@ const ProductMaster = () => {
               </div>
               <h3>Unit &amp; Status</h3>
               <div className="grid">
-                {select('uom', 'Unit', uoms.map((u) => [u, u]))}
+                {select('uom', 'Unit', unitList.map((u) => [u, u]))}
                 {select('status', 'Status', [['Active', 'Active'], ['Inactive', 'Inactive']])}
                 <label className="wide">
                   Description
-                  <textarea rows={2} disabled={view} placeholder="Enter description" value={form.description} onChange={set('description')} />
+                  <textarea rows={2} placeholder="Enter description" value={form.description} onChange={set('description')} />
                 </label>
               </div>
             </div>
             <div className="foot">
-              <button type="button" className="btn light" onClick={() => setModal(null)}>{view ? 'Close' : 'Cancel'}</button>
-              {!view && <button type="submit" className="btn">{editId ? 'Update Product' : 'Save Product'}</button>}
+              <button type="button" className="btn light" onClick={() => setModal(null)}>Cancel</button>
+              <button type="submit" className="btn">{editId ? 'Update Product' : 'Save Product'}</button>
             </div>
           </form>
         </div>,

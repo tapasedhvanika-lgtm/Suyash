@@ -5,7 +5,7 @@ import BASE_URL from '../../../config/Config';
 
 const FONT = { fontFamily: 'Roboto, Helvetica, Arial, sans-serif' };
 const EMPTY_FORM = {
-  code: '', name: '', address: '', contactPerson: '', contactNumber: '',
+  code: '', name: '', address: '', contactPerson: '', contact: '',
   email: '', gstin: '', pan: '', type: 'Regular', status: 'Active'
 };
 const FIELDS = [
@@ -13,7 +13,7 @@ const FIELDS = [
   { key: 'name', label: 'Name *', placeholder: 'e.g., ABC Metals', required: true },
   { key: 'address', label: 'Address', placeholder: 'Full address', textarea: true, wide: true },
   { key: 'contactPerson', label: 'Contact Person', placeholder: 'e.g., Ramesh' },
-  { key: 'contactNumber', label: 'Contact Number', placeholder: 'e.g., 9876543210' },
+  { key: 'contact', label: 'Contact Number', placeholder: 'e.g., 9876543210' },
   { key: 'email', label: 'Email', placeholder: 'e.g., customer@company.com', type: 'email', wide: true },
   { key: 'gstin', label: 'GSTIN', placeholder: 'e.g., 27AAACH7409R1Z1' },
   { key: 'pan', label: 'PAN', placeholder: 'e.g., ABCDE1234F' },
@@ -27,7 +27,7 @@ const primaryBtn = 'bg-[#063C3F] text-white rounded-lg text-sm font-semibold hov
 const statusClass = (status) =>
   `px-3 py-1 rounded-full text-xs font-medium ${status === 'Active' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`;
 
-// Popup ko body mein render karte hain taaki navbar ke neeche na chhupe
+// Render the popup in body so it does not hide under the navbar
 const Modal = ({ title, onClose, children }) =>
   createPortal(
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center" style={{ ...FONT, zIndex: 9999, padding: '88px 16px 16px' }}>
@@ -87,11 +87,14 @@ const CustomerMaster = () => {
       const res = await axios.get(url, { ...config, params: { page, limit, search } });
       const list = res.data.data || [];
       const count = res.data.pagination?.total ?? res.data.total ?? list.length;
+      const pages = res.data.pagination?.totalPages ?? Math.max(1, Math.ceil(count / limit));
       setRows(list);
       setTotal(count);
-      setTotalPages(res.data.pagination?.totalPages ?? Math.max(1, Math.ceil(count / limit)));
+      setTotalPages(pages);
+      // After deleting the last record of a page, go back one page
+      if (page > pages) setPage(pages);
     } catch (err) {
-      console.error(err);
+      alert(err.response?.data?.message || 'Error loading customers');
     } finally {
       setLoading(false);
     }
@@ -128,10 +131,10 @@ const CustomerMaster = () => {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this Customer?')) return;
+    setOpenActionId(null);
+    if (!window.confirm('Permanently delete this Customer?')) return;
     try {
       await axios.delete(`${url}/${id}`, config);
-      setOpenActionId(null);
       setSelected((prev) => prev.filter((x) => x !== id));
       fetchData();
     } catch (err) {
@@ -154,7 +157,7 @@ const CustomerMaster = () => {
         <div className="relative flex-1 max-w-xl">
           <input
             type="text"
-            placeholder="Search by code, name, GSTIN, contact, type..."
+            placeholder="Search by code, name, type, status..."
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             className="w-full h-[45px] pl-12 pr-4 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#0A5C60]"
@@ -206,7 +209,7 @@ const CustomerMaster = () => {
                   <td className="px-3 py-5 text-[#151C26]">{row.name}</td>
                   <td className="px-3 py-5 text-[#151C26]">
                     {row.contactPerson || '-'}
-                    {row.contactNumber && <div className="text-xs text-gray-400">{row.contactNumber}</div>}
+                    {row.contact && <div className="text-xs text-gray-400">{row.contact}</div>}
                   </td>
                   <td className="px-3 py-5 text-[#151C26]">{row.gstin || '-'}</td>
                   <td className="px-3 py-5 text-[#151C26]">{row.pan || '-'}</td>

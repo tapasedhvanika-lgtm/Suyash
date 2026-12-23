@@ -1,4 +1,4 @@
-// models/OrderFlow/Customer.js
+// Backend/suyash-enterprises/models/OrderFlow/Customer.js
 const mongoose = require('mongoose');
 
 const text = { type: String, trim: true, default: '' };
@@ -25,6 +25,7 @@ const customerSchema = new mongoose.Schema(
     email: text,
     gstin: { ...text, uppercase: true },
     pan: { ...text, uppercase: true },
+    type: { type: String, enum: ['Regular', 'OEM', 'Dealer'], default: 'Regular' },
     status: { type: String, enum: ['Active', 'Inactive'], default: 'Active' },
     createdBy: userRef,
     updatedBy: userRef,
