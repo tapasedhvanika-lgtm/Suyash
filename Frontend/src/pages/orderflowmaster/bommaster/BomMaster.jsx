@@ -20,17 +20,20 @@ async function request(url, options = {}) {
   return body;
 }
 
-// Reads every page, so dropdowns are not cut off at 100 records
+// Reads every page. Works with { data, pagination } and with { rows, total } (Product)
 async function fetchAll(path) {
-  let page = 1;
-  let pages = 1;
   const all = [];
+  let page = 1;
+  let total = 0;
+  let rows = [];
   do {
     const res = await request(`${ROOT}/${path}?page=${page}&limit=100`);
-    all.push(...res.data);
-    pages = res.pagination.totalPages;
+    rows = res.data || res.rows;
+    if (!Array.isArray(rows)) throw new Error('unexpected response format');
+    all.push(...rows);
+    total = res.pagination?.total ?? res.total ?? all.length;
     page += 1;
-  } while (page <= pages);
+  } while (rows.length && all.length < total);
   return all;
 }
 
@@ -143,17 +146,23 @@ export default function BomMaster() {
     return () => controller.abort();
   }, [load]);
 
+  // Each list loads separately, so one failure does not empty the others
   const loadLists = useCallback(async () => {
-    try {
-      const [products, materials, uoms] = await Promise.all([
-        fetchAll('product'),
-        fetchAll('raw-material'),
-        fetchAll('uom'),
-      ]);
-      setLists({ products, materials, uoms });
-    } catch (e) {
-      setFormError(`Could not load dropdown lists: ${e.message}`);
-    }
+    const sources = [
+      ['products', 'product'],
+      ['materials', 'raw-material'],
+      ['uoms', 'uom'],
+    ];
+    const results = await Promise.allSettled(sources.map(([, path]) => fetchAll(path)));
+    const next = {};
+    const failed = [];
+    results.forEach((result, i) => {
+      const [key, path] = sources[i];
+      if (result.status === 'fulfilled') next[key] = result.value;
+      else failed.push(`${path}: ${result.reason.message}`);
+    });
+    setLists((prev) => ({ ...prev, ...next }));
+    if (failed.length) setFormError(`Could not load ${failed.join(', ')}`);
   }, []);
 
   const openForm = (row) => {

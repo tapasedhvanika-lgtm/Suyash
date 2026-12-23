@@ -2,7 +2,14 @@
 const express = require('express');
 const router = express.Router();
 const master = require('../../controllers/OrderFlow/masterController');
-const bom = require('../../controllers/OrderFlow/bomController');
+const bom = master.bom;
+const Product = require('../../models/OrderFlow/Product');
+
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const wrap = (fn) => (req, res) =>
+  fn(req, res).catch((e) =>
+    res.status(400).json({ message: e.code === 11000 ? 'Product code already exists' : e.message })
+  );
 
 // ===== UOM =====
 router.get('/uom', master.uom.list);
@@ -41,7 +48,35 @@ router.put('/raw-material/:id', master.rawMaterial.update);
 router.delete('/raw-material/:id', master.rawMaterial.remove);
 
 // ===== Product =====
-router.use('/product', require('./productRoutes')); // list, create, update
+// Response stays { rows, total }, because the Product page reads this format
+router.get('/product', wrap(async (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 500);
+  const search = escapeRegex(String(req.query.search || '').trim());
+  const filter = search
+    ? { $or: [{ code: new RegExp(search, 'i') }, { name: new RegExp(search, 'i') }] }
+    : {};
+  if (req.query.category) filter.category = String(req.query.category);
+
+  const [rows, total] = await Promise.all([
+    Product.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit),
+    Product.countDocuments(filter)
+  ]);
+  res.json({ rows, total });
+}));
+
+router.post('/product', wrap(async (req, res) => {
+  res.status(201).json(await Product.create(req.body));
+}));
+
+router.put('/product/:id', wrap(async (req, res) => {
+  const doc = await Product.findById(req.params.id);
+  if (!doc) return res.status(404).json({ message: 'Product not found' });
+  const { _id, ...data } = req.body;
+  doc.set(data);
+  res.json(await doc.save());
+}));
+
 router.delete('/product/:id', master.product.remove);
 
 // ===== BOM =====

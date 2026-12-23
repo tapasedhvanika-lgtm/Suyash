@@ -101,6 +101,7 @@
 // Backend/suyash-enterprises/controllers/OrderFlow/masterController.js
 
 // Backend/suyash-enterprises/controllers/OrderFlow/masterController.js
+// Backend/suyash-enterprises/controllers/OrderFlow/masterController.js
 const Uom = require('../../models/OrderFlow/Uom');
 const Supplier = require('../../models/OrderFlow/Supplier');
 const Customer = require('../../models/OrderFlow/Customer');
@@ -127,6 +128,11 @@ const SEARCH_FIELDS = [
 
 const sendError = (res, err, status = 400) => {
   if (err.code === 11000) {
+    if (err.keyValue?.version) {
+      return res
+        .status(409)
+        .json({ success: false, message: 'This product already has a BOM with this version' });
+    }
     const field = Object.keys(err.keyValue || {})[0] || 'Value';
     return res.status(409).json({ success: false, message: `${field} already exists` });
   }
@@ -212,6 +218,55 @@ const makeCRUD = (Model) => ({
   }
 });
 
+// ===== BOM list: shows product and raw material names, and searches by them =====
+const BOM_POPULATE = [
+  { path: 'product', model: Product, select: 'code name' },
+  { path: 'components.rawMaterial', model: RawMaterial, select: 'code name' }
+];
+
+const listBom = async (req, res) => {
+  try {
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 500);
+    const search = String(req.query.search || '').trim();
+    const status = String(req.query.status || '').trim();
+
+    const filter = {};
+    if (status) filter.status = status;
+
+    if (search) {
+      const regex = new RegExp(escapeRegex(search), 'i');
+      const match = { $or: [{ code: regex }, { name: regex }] };
+      const [productIds, materialIds] = await Promise.all([
+        Product.find(match).distinct('_id'),
+        RawMaterial.find(match).distinct('_id')
+      ]);
+      filter.$or = [
+        { version: regex },
+        { product: { $in: productIds } },
+        { 'components.rawMaterial': { $in: materialIds } }
+      ];
+    }
+
+    const [total, data] = await Promise.all([
+      Bom.countDocuments(filter),
+      Bom.find(filter)
+        .sort({ createdAt: -1, _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .populate(BOM_POPULATE)
+    ]);
+
+    res.json({
+      success: true,
+      data,
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 }
+    });
+  } catch (err) {
+    sendError(res, err, 500);
+  }
+};
+
 module.exports = {
   uom: makeCRUD(Uom),
   supplier: makeCRUD(Supplier),
@@ -220,6 +275,6 @@ module.exports = {
   taxConfig: makeCRUD(TaxConfig),
   rawMaterial: makeCRUD(RawMaterial),
   product: makeCRUD(Product),
-  bom: makeCRUD(Bom),
+  bom: { ...makeCRUD(Bom), list: listBom },
   processType: makeCRUD(ProcessType)
 };
