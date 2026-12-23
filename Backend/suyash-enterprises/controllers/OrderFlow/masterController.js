@@ -87,7 +87,17 @@
 //   bom: makeCRUD(Bom),
 //   processType: makeCRUD(ProcessType)
 // };
+// Backend/suyash-enterprises/controllers/OrderFlow/masterController.js
 
+
+
+
+
+
+
+
+
+// Backend/suyash-enterprises/controllers/OrderFlow/masterController.js
 const Uom = require('../../models/OrderFlow/Uom');
 const Supplier = require('../../models/OrderFlow/Supplier');
 const Customer = require('../../models/OrderFlow/Customer');
@@ -102,6 +112,7 @@ const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const SEARCH_FIELDS = [
   'code',
   'name',
+  'description',
   'category',
   'type',
   'location',
@@ -111,27 +122,37 @@ const SEARCH_FIELDS = [
   'status'
 ];
 
+const errorMessage = (err) => {
+  if (err.code === 11000) {
+    const field = Object.keys(err.keyValue || {})[0] || 'value';
+    return `This ${field} already exists`;
+  }
+  return err.message;
+};
+
 const makeCRUD = (Model) => ({
   list: async (req, res) => {
     try {
       const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
-      const limit = Math.max(parseInt(req.query.limit, 10) || 10, 1);
+      const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 100);
       const search = String(req.query.search || '').trim();
+      const status = String(req.query.status || '').trim();
       const skip = (page - 1) * limit;
 
+      const filter = {};
+
       // Search only the fields that exist in this model
-      let searchFilter = {};
       if (search) {
         const regex = new RegExp(escapeRegex(search), 'i');
         const fields = SEARCH_FIELDS.filter((f) => Model.schema.path(f));
-        if (fields.length) searchFilter = { $or: fields.map((f) => ({ [f]: regex })) };
+        if (fields.length) filter.$or = fields.map((f) => ({ [f]: regex }));
       }
+      if (status && Model.schema.path('status')) filter.status = status;
 
-      const total = await Model.countDocuments(searchFilter);
-      const data = await Model.find(searchFilter)
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit);
+      const [total, data] = await Promise.all([
+        Model.countDocuments(filter),
+        Model.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit)
+      ]);
 
       res.json({
         success: true,
@@ -148,26 +169,29 @@ const makeCRUD = (Model) => ({
       const data = await Model.create({ ...req.body, createdBy: req.user?._id });
       res.json({ success: true, data, message: 'Created successfully' });
     } catch (err) {
-      res.status(400).json({ success: false, message: err.message });
+      res.status(400).json({ success: false, message: errorMessage(err) });
     }
   },
 
   update: async (req, res) => {
     try {
+      const { createdBy, createdAt, ...body } = req.body;
       const data = await Model.findByIdAndUpdate(
         req.params.id,
-        { ...req.body, updatedBy: req.user?._id },
+        { ...body, updatedBy: req.user?._id },
         { new: true, runValidators: true }
       );
+      if (!data) return res.status(404).json({ success: false, message: 'Record not found' });
       res.json({ success: true, data, message: 'Updated successfully' });
     } catch (err) {
-      res.status(400).json({ success: false, message: err.message });
+      res.status(400).json({ success: false, message: errorMessage(err) });
     }
   },
 
   remove: async (req, res) => {
     try {
-      await Model.findByIdAndDelete(req.params.id);
+      const data = await Model.findByIdAndDelete(req.params.id);
+      if (!data) return res.status(404).json({ success: false, message: 'Record not found' });
       res.json({ success: true, message: 'Deleted successfully' });
     } catch (err) {
       res.status(400).json({ success: false, message: err.message });

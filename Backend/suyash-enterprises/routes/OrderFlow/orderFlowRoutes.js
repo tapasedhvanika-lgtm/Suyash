@@ -1,6 +1,8 @@
+// Backend/suyash-enterprises/routes/OrderFlow/orderFlowRoutes.js
 const express = require('express');
 const router = express.Router();
 const master = require('../../controllers/OrderFlow/masterController');
+const bom = require('../../controllers/OrderFlow/bomController');
 
 // ===== UOM =====
 router.get('/uom', master.uom.list);
@@ -45,10 +47,10 @@ router.put('/product/:id', master.product.update);
 router.delete('/product/:id', master.product.remove);
 
 // ===== BOM =====
-router.get('/bom', master.bom.list);
-router.post('/bom', master.bom.create);
-router.put('/bom/:id', master.bom.update);
-router.delete('/bom/:id', master.bom.remove);
+router.get('/bom', bom.list);
+router.post('/bom', bom.create);
+router.put('/bom/:id', bom.update);
+router.delete('/bom/:id', bom.remove);
 
 // ===== Process Type =====
 router.get('/process-type', master.processType.list);
