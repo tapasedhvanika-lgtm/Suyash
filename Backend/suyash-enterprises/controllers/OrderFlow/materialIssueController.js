@@ -12,7 +12,7 @@ const wrap = (fn) => (req, res) =>
     res.status(400).json({ success: false, message: e.code === 11000 ? 'Slip number already used, please save again' : e.message })
   );
 
-// Saves run one at a time, so two users cannot issue the same stock
+
 let queue = Promise.resolve();
 const locked = (fn) => (req, res) => {
   const run = queue.then(() => fn(req, res));

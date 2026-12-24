@@ -23,7 +23,7 @@ async function convertedQty() {
 }
 
 const availableOf = (inward, item, done) =>
-  +(item.receivedQty - item.rejectedQty - item.damagedQty - (done[`${inward}_${item.goods._id || item.goods}`] || 0)).toFixed(3);
+  +((item.receivedQty || 0) - (item.rejectedQty || 0) - (item.damagedQty || 0) - (done[`${inward}_${item.goods._id || item.goods}`] || 0)).toFixed(3);
 
 async function check(data) {
   const inward = await MaterialIn.findById(data.materialIn).lean();

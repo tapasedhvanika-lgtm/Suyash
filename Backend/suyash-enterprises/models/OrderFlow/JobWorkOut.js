@@ -6,10 +6,10 @@ const jobWorkOutSchema = new Schema(
     challanNo: { type: String, required: true, unique: true },
     date: { type: Date, required: true },
     jobWorker: { type: Schema.Types.ObjectId, ref: 'Supplier', required: true },
-    processType: { type: Schema.Types.ObjectId, ref: 'ProcessType', required: true },
+    processType: { type: Schema.Types.ObjectId, ref: 'OrderFlowProcessType', required: true },
     items: [
       {
-        goods: { type: Schema.Types.ObjectId, ref: 'Goods', required: true },
+        goods: { type: Schema.Types.ObjectId, ref: 'OrderFlowGoods', required: true },
         qty: { type: Number, required: true, min: 0.001 }
       }
     ],

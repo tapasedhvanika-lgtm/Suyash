@@ -7,8 +7,8 @@ const schema = new Schema(
     conversionNo: { type: String, required: true, unique: true },
     date: { type: Date, required: true },
     materialIn: { type: Schema.Types.ObjectId, ref: 'MaterialIn', required: true },
-    goods: { type: Schema.Types.ObjectId, ref: 'Goods', required: true },
-    product: { type: Schema.Types.ObjectId, ref: 'Product', required: true },
+    goods: { type: Schema.Types.ObjectId, ref: 'OrderFlowGoods', required: true }, // <-- sirf ye badla
+    product: { type: Schema.Types.ObjectId, ref: 'Product', required: true },       // ye sahi hai
     qty: { type: Number, required: true, min: 0.001 },
     remarks: { type: String, trim: true },
     status: { type: String, enum: ['Draft', 'Posted', 'Cancelled'], default: 'Draft' },

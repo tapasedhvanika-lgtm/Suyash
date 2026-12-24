@@ -1,26 +1,34 @@
 const mongoose = require('mongoose');
-const { Schema } = mongoose;
+const Product = require('./Product');
 
-const goodsSchema = new Schema(
-  {
-    goodsNo: { type: String, required: true, unique: true },
-    date: { type: Date, required: true },
-    materialIssue: { type: Schema.Types.ObjectId, ref: 'MaterialIssue', required: true },
-    type: { type: String, enum: ['SFG', 'FG'], required: true },
-    product: { type: Schema.Types.ObjectId, ref: 'Product', required: true },
-    quantity: { type: Number, required: true, min: [0.001, 'Output quantity must be more than 0'] },
-    uom: { type: Schema.Types.ObjectId, ref: 'Uom', required: true },
-    items: [
-      {
-        material: { type: Schema.Types.ObjectId, ref: 'RawMaterial', required: true },
-        usedQty: { type: Number, required: true, min: 0.001 }
-      }
-    ],
-    status: { type: String, enum: ['Draft', 'Posted', 'Cancelled'], default: 'Draft' },
-    createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
-    updatedBy: { type: Schema.Types.ObjectId, ref: 'User' }
+const itemSchema = new mongoose.Schema({
+  material: { type: String, required: true, trim: true }, // raw material ka naam
+  usedQty: { type: Number, required: true, min: 0.001 }
+}, { _id: false });
+
+const schema = new mongoose.Schema({
+  goodsNo: { type: String, required: true, unique: true },
+  date: { type: Date, required: true },
+  materialIssue: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'OrderFlowMaterialIssue',
+    required: true
   },
-  { timestamps: true }
-);
+  type: { type: String, enum: ['SFG', 'FG'], required: true },
+  product: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: Product.modelName,
+    required: true
+  },
+  quantity: { type: Number, required: true, min: 0.001 },
+  uom: { type: mongoose.Schema.Types.ObjectId, required: true },
+  items: {
+    type: [itemSchema],
+    validate: [(v) => v.length > 0, 'Add at least one raw material']
+  },
+  status: { type: String, enum: ['Draft', 'Posted', 'Cancelled'], default: 'Draft' },
+  createdBy: { type: mongoose.Schema.Types.ObjectId },
+  updatedBy: { type: mongoose.Schema.Types.ObjectId }
+}, { timestamps: true });
 
-module.exports = mongoose.models.Goods || mongoose.model('Goods', goodsSchema);
+module.exports = mongoose.models.OrderFlowGoods || mongoose.model('OrderFlowGoods', schema);
