@@ -13,7 +13,8 @@ const goods = require('../../controllers/OrderFlow/goodsController');
 const jwo = require('../../controllers/OrderFlow/jobWorkController');
 const min = require('../../controllers/OrderFlow/materialInController');
 const fg = require('../../controllers/OrderFlow/convertToFGController');
-const salesInvoice = require('../../controllers/OrderFlow/invoiceController'); // <- NEW
+const salesInvoice = require('../../controllers/OrderFlow/invoiceController');
+const stock = require('../../controllers/OrderFlow/stockController');
 
 const bom = master.bom;
 const Product = require('../../models/OrderFlow/Product');
@@ -234,5 +235,10 @@ router.post('/tx/sales-invoice', salesInvoice.create);
 router.put('/tx/sales-invoice/:id', salesInvoice.update);
 router.patch('/tx/sales-invoice/:id/post', salesInvoice.post);
 router.patch('/tx/sales-invoice/:id/cancel', salesInvoice.cancel);
+
+// ===== Stock =====
+router.get('/stock/raw-material', stock.rawMaterial);
+router.get('/stock/sfg', stock.sfg);
+router.get('/stock/fg', stock.fg);
 
 module.exports = router;

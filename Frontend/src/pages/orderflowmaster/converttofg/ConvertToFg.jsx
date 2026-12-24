@@ -97,11 +97,14 @@ const ConvertToFG = () => {
   };
 
   const fetchRefs = async () => {
-    const [materialIns, products, goods] = await Promise.all([
-      getList('material-in/pending'),
-      getList('product', { limit: 500 }),
-      getList('goods', { limit: 500 })
+    const [eligible, products] = await Promise.all([
+      getList('convert-to-fg/eligible'),
+      getList('product', { limit: 500 })
     ]);
+    const materialIns = [...new Map(
+      eligible.map((e) => [e.materialIn, { _id: e.materialIn, inwardNo: e.inwardNo }])
+    ).values()];
+    const goods = [...new Map(eligible.map((e) => [e.goods._id, e.goods])).values()];
     setRefs({ materialIns, products, goods });
   };
 
@@ -268,15 +271,12 @@ const ConvertToFG = () => {
       {showModal && createPortal(
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center" style={{ ...FONT, zIndex: 9999, padding: '88px 16px 16px' }}>
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-full flex flex-col overflow-hidden">
-
-            {/* Header: PO Details jaisa dark teal */}
             <div className="flex items-center justify-between px-6 py-4 bg-[#063C3F] text-white">
               <h2 className="text-xl font-bold">{readOnly ? 'Conversion Details' : editId ? 'Edit Conversion' : 'Add New Conversion'}</h2>
               <button type="button" onClick={() => setShowModal(false)} aria-label="Close" className="w-9 h-9 rounded-full text-2xl leading-none text-white/80 hover:bg-white/10 hover:text-white">×</button>
             </div>
 
             {readOnly ? (
-              /* ---------- VIEW DETAILS (PO Details format) ---------- */
               <div className="flex flex-col min-h-0">
                 <div className="px-6 py-2 overflow-y-auto">
                   <DetailRow label="Conversion No" value={currentRow.conversionNo} />
@@ -302,7 +302,6 @@ const ConvertToFG = () => {
                 </div>
               </div>
             ) : (
-              /* ---------- ADD / EDIT FORM ---------- */
               <form onSubmit={handleSubmit} className="flex flex-col min-h-0">
                 <fieldset className="p-6 space-y-6 overflow-y-auto">
                   <div>

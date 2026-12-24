@@ -1,10 +1,13 @@
 const mongoose = require('mongoose');
 const SalesInvoice = require('../../models/OrderFlow/SalesInvoice');
 const SalesOrder = require('../../models/OrderFlow/SalesOrder');
+const { fgStock } = require('./stockController');
 
 const Counter =
   mongoose.models.InvoiceCounter ||
   mongoose.model('InvoiceCounter', new mongoose.Schema({ _id: String, seq: Number }));
+
+const INVOICEABLE = ['Confirmed', 'In Progress', 'Completed'];
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const wrap = (fn) => (req, res) =>
@@ -15,7 +18,7 @@ const wrap = (fn) => (req, res) =>
 const clean = (n) => Number(n || 0);
 const idOf = (v) => (v?._id ? String(v._id) : String(v || ''));
 
-// SO ke against pehle se invoiced qty (Cancelled invoices ignore)
+// Pehle se invoiced quantity (Cancelled ignore)
 async function invoicedByOrder(salesOrderId, excludeId) {
   const filter = { salesOrder: salesOrderId, status: { $ne: 'Cancelled' } };
   if (excludeId) filter._id = { $ne: excludeId };
@@ -30,23 +33,44 @@ async function invoicedByOrder(salesOrderId, excludeId) {
   return map;
 }
 
+// Same product do lines mein ho to quantity jod do
 function soItems(so) {
-  return (so?.items || []).map((it) => {
-    const product = it.product || it.item || it.rawMaterial;
-    return {
-      item: idOf(product),
-      name: product?.name || it.itemName || it.name || '',
-      ordered: clean(it.qty ?? it.quantity ?? it.requiredQty),
-      rate: clean(it.rate || it.price || 0),
-      tax: clean(it.tax || it.taxPercent || 0)
-    };
-  });
+  const lines = {};
+  for (const it of so.items || []) {
+    const id = idOf(it.itemId);
+    if (lines[id]) lines[id].ordered += clean(it.qty);
+    else {
+      lines[id] = {
+        item: id,
+        name: it.itemName,
+        ordered: clean(it.qty),
+        rate: clean(it.rate),
+        tax: clean(it.taxPercent)
+      };
+    }
+  }
+  return Object.values(lines);
 }
+
+// Frontend jis format mein data padhta hai
+const shapeOrder = (so, invoiced = {}) => ({
+  _id: so._id,
+  orderNo: so.docNo,
+  status: so.status,
+  customer: { _id: so.partyId, name: so.partyName },
+  items: soItems(so).map((l) => ({
+    product: { _id: l.item, name: l.name },
+    qty: l.ordered,
+    rate: l.rate,
+    taxPercent: l.tax,
+    invoicedQty: invoiced[l.item] || 0
+  }))
+});
 
 async function checkItems(salesOrderId, items, excludeId) {
   const so = await SalesOrder.findById(salesOrderId).lean();
   if (!so) throw fail('Sales Order not found', 404);
-  if (so.status && !['Confirmed', 'Approved', 'Posted'].includes(so.status)) {
+  if (!INVOICEABLE.includes(so.status)) {
     throw fail('Sales Order must be confirmed before invoicing');
   }
   if (!Array.isArray(items) || !items.length) throw fail('Add at least one invoice item');
@@ -74,54 +98,66 @@ async function checkItems(salesOrderId, items, excludeId) {
   return so;
 }
 
-function calcGrandTotal(items) {
-  return items.reduce(
+const calcGrandTotal = (items) =>
+  items.reduce(
     (sum, it) => sum + clean(it.qty) * clean(it.rate) * (1 + clean(it.tax) / 100),
     0
   );
-}
 
-const FIELDS = ['date', 'salesOrder', 'customer', 'items', 'remarks'];
+const FIELDS = ['date', 'salesOrder', 'items', 'remarks'];
 const pick = (body) =>
   Object.fromEntries(FIELDS.filter((f) => f in body).map((f) => [f, body[f]]));
 
-// Dropdown: Confirmed SOs
 exports.lookups = wrap(async (req, res) => {
-  const orders = await SalesOrder.find({ status: 'Confirmed' })
-    .populate('customer')
-    .populate('items.product')
+  const orders = await SalesOrder.find({ status: { $in: INVOICEABLE } })
     .sort({ createdAt: -1 })
     .lean();
-  res.json({ success: true, data: orders });
+  const data = await Promise.all(
+    orders.map(async (so) => shapeOrder(so, await invoicedByOrder(so._id)))
+  );
+  res.json({ success: true, data });
 });
 
-// GET /tx/sales-invoice
 exports.list = wrap(async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 100);
   const filter = {};
   if (req.query.status) filter.status = String(req.query.status);
+
   if (req.query.search) {
     const safe = String(req.query.search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    filter.invoiceNo = new RegExp(safe, 'i');
+    const rx = new RegExp(safe, 'i');
+    const ids = await SalesOrder.find({ $or: [{ docNo: rx }, { partyName: rx }] }).distinct('_id');
+    filter.$or = [{ invoiceNo: rx }, { salesOrder: { $in: ids } }];
   }
 
-  const [data, total] = await Promise.all([
+  const { from, to } = req.query;
+  if (from || to) {
+    filter.date = {};
+    if (from) filter.date.$gte = new Date(from);
+    if (to) filter.date.$lte = new Date(to);
+  }
+
+  const [rows, total] = await Promise.all([
     SalesInvoice.find(filter)
-      .populate({ path: 'salesOrder', populate: 'customer' })
+      .populate('salesOrder')
       .populate('items.item')
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
-      .limit(limit),
+      .limit(limit)
+      .lean(),
     SalesInvoice.countDocuments(filter)
   ]);
+  const data = rows.map((r) => ({
+    ...r,
+    salesOrder: r.salesOrder ? shapeOrder(r.salesOrder) : null
+  }));
   res.json({ success: true, data, total });
 });
 
-// POST /tx/sales-invoice
 exports.create = wrap(async (req, res) => {
   const body = pick(req.body);
-  await checkItems(body.salesOrder, body.items);
+  const so = await checkItems(body.salesOrder, body.items);
 
   const counter = await Counter.findByIdAndUpdate(
     'salesInvoice',
@@ -131,6 +167,7 @@ exports.create = wrap(async (req, res) => {
 
   const doc = await SalesInvoice.create({
     ...body,
+    customer: so.partyId,
     invoiceNo: `INV-${String(counter.seq).padStart(4, '0')}`,
     grandTotal: calcGrandTotal(body.items),
     status: 'Draft',
@@ -139,17 +176,17 @@ exports.create = wrap(async (req, res) => {
   res.status(201).json({ success: true, data: doc });
 });
 
-// PUT /tx/sales-invoice/:id
 exports.update = wrap(async (req, res) => {
   const doc = await SalesInvoice.findById(req.params.id);
   if (!doc) throw fail('Invoice not found', 404);
   if (doc.status !== 'Draft') throw fail('Only Draft invoice can be edited', 409);
 
   const body = pick(req.body);
-  await checkItems(body.salesOrder, body.items, doc._id);
+  const so = await checkItems(body.salesOrder, body.items, doc._id);
 
   doc.set({
     ...body,
+    customer: so.partyId,
     grandTotal: calcGrandTotal(body.items),
     updatedBy: req.user?._id
   });
@@ -157,19 +194,24 @@ exports.update = wrap(async (req, res) => {
   res.json({ success: true, data: doc });
 });
 
-// PATCH /tx/sales-invoice/:id/post
 exports.post = wrap(async (req, res) => {
   const doc = await SalesInvoice.findById(req.params.id);
   if (!doc) throw fail('Invoice not found', 404);
   if (doc.status !== 'Draft') throw fail('Only Draft invoice can be posted', 409);
 
   await checkItems(doc.salesOrder, doc.items, doc._id);
+
+  const stock = await fgStock();
+  for (const it of doc.items) {
+    const have = stock[String(it.item)] || 0;
+    if (it.qty > have + 1e-6) throw fail(`FG stock mein sirf ${have} quantity hai`);
+  }
+
   doc.set({ status: 'Posted', updatedBy: req.user?._id });
   await doc.save();
   res.json({ success: true, data: doc });
 });
 
-// PATCH /tx/sales-invoice/:id/cancel
 exports.cancel = wrap(async (req, res) => {
   const doc = await SalesInvoice.findById(req.params.id);
   if (!doc) throw fail('Invoice not found', 404);
