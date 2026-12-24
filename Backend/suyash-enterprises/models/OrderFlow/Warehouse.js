@@ -1,22 +1,40 @@
 const mongoose = require('mongoose');
 
-const text = { type: String, trim: true, default: '' };
 const userRef = { type: mongoose.Schema.Types.ObjectId, ref: 'User' };
 
 const warehouseSchema = new mongoose.Schema(
   {
-    code: { type: String, required: [true, 'Code is required'], unique: true, trim: true, uppercase: true },
-    name: { type: String, required: [true, 'Name is required'], trim: true },
-    type: { type: String, enum: ['Raw Material', 'Finished Goods', 'WIP', 'Consumable', 'Subcontract', 'Tool', 'Scrap', 'Quarantine'], required: [true, 'Type is required'] },
-    location: { type: String, required: [true, 'Location is required'], trim: true },
-    managerId: { type: String, required: [true, 'Manager is required'] },
-    managerName: text,
-    bins: [{ binId: text, binCode: text, rack: text, row: text, column: text, capacity: { type: Number, min: 0, default: 0 } }],
+    code: {
+      type: String,
+      required: [true, 'Code is required'],
+      unique: true,
+      trim: true,
+      uppercase: true,
+      match: [/^[A-Z]{2,5}-[A-Z0-9]{2,10}$/, 'ID must look like WH-001 or WH-FG02']
+    },
+    name: {
+      type: String,
+      required: [true, 'Name is required'],
+      trim: true,
+      minlength: [3, 'Name must be at least 3 characters'],
+      maxlength: [100, 'Name cannot be more than 100 characters']
+    },
+    type: {
+      type: String,
+      enum: ['Finished Goods', 'Semi Finished Goods'],
+      required: [true, 'Type is required']
+    },
+    location: {
+      type: String,
+      required: [true, 'Location is required'],
+      trim: true,
+      match: [/^(?=.*[A-Za-z])[A-Za-z0-9 ,./()-]{3,100}$/, 'Enter at least 3 characters, including letters']
+    },
     status: { type: String, enum: ['Active', 'Inactive'], default: 'Active' },
     createdBy: userRef,
-    updatedBy: userRef,
+    updatedBy: userRef
   },
-  { timestamps: true },
+  { timestamps: true }
 );
 
 module.exports =

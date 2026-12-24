@@ -1,8 +1,9 @@
 const PurchaseOrder = require('../../models/OrderFlow/PurchaseOrder');
 const Requisition = require('../../models/OrderFlow/PurchaseRequisition');
 const Supplier = require('../../models/OrderFlow/Supplier');
-
 const Receipt = require('../../models/OrderFlow/RMReceipt');
+const TaxConfig = require('../../models/OrderFlow/TaxConfig');
+const { checkTaxRates } = require('./masterController');
 
 const NEXT = { Draft: ['Confirmed', 'Cancelled'], Confirmed: ['Cancelled'], Cancelled: [] };
 
@@ -42,9 +43,11 @@ async function checkBalance(sourceId, items, skipId) {
   return requisition;
 }
 
-async function build(body, skipId) {
+// old = the purchase order being edited
+async function build(body, old) {
   const supplier = body.supplierId && await Supplier.findById(body.supplierId).lean();
   if (!supplier) throw fail('Select a supplier');
+  if (supplier.status === 'Inactive' && String(old?.supplierId) !== String(supplier._id)) throw fail('This supplier is Inactive');
   if (!body.deliveryDate) throw fail('Delivery date is required');
   if (!body.items?.length) throw fail('Add at least one material');
 
@@ -52,8 +55,9 @@ async function build(body, skipId) {
     itemId: String(i.itemId), qty: Number(i.qty), rate: Number(i.rate) || 0, taxPercent: Number(i.taxPercent) || 0,
   }));
   if (raw.some((i) => !(i.qty > 0))) throw fail('Quantity must be above 0');
+  await checkTaxRates(raw.map((i) => i.taxPercent), (old?.items || []).map((i) => i.taxPercent));
 
-  const requisition = await checkBalance(body.sourceId, raw, skipId);
+  const requisition = await checkBalance(body.sourceId, raw, old?._id);
   const names = Object.fromEntries(requisition.items.map((i) => [String(i.itemId), i.itemName]));
   const items = raw.map((i) => ({ ...i, itemName: names[i.itemId] }));
 
@@ -78,9 +82,10 @@ const blockIfReceived = async (doc) => {
 };
 
 exports.lookups = handle(async () => {
-  const [all, suppliers] = await Promise.all([
+  const [all, suppliers, taxes] = await Promise.all([
     Requisition.find({ status: 'Confirmed' }).sort({ createdAt: -1 }).lean(),
-    Supplier.find().lean(),
+    Supplier.find({ status: { $ne: 'Inactive' } }).lean(),
+    TaxConfig.find({ status: 'Active' }).sort({ rate: 1 }).lean(),
   ]);
   const requisitions = await Promise.all(all.map(async (r) => {
     const used = await ordered(r._id);
@@ -93,7 +98,7 @@ exports.lookups = handle(async () => {
       .filter((i) => i.qty > 1e-9);
     return { ...r, items };
   }));
-  return { requisitions: requisitions.filter((r) => r.items.length), suppliers };
+  return { requisitions: requisitions.filter((r) => r.items.length), suppliers, taxes };
 });
 
 exports.list = handle(async (req) => {
@@ -122,7 +127,7 @@ exports.create = handle(async (req) => {
 exports.update = handle(async (req) => {
   const doc = await find(req.params.id);
   if (doc.status !== 'Draft') throw fail('Only draft purchase orders can be edited');
-  doc.set(await build(req.body, doc._id));
+  doc.set(await build(req.body, doc));
   return { data: await doc.save() };
 });
 

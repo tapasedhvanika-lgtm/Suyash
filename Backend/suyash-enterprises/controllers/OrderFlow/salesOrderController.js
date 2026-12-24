@@ -5,6 +5,10 @@ const Requisition = require('../../models/OrderFlow/PurchaseRequisition');
 const PurchaseOrder = require('../../models/OrderFlow/PurchaseOrder');
 const Receipt = require('../../models/OrderFlow/RMReceipt');
 const SalesInvoice = require('../../models/OrderFlow/SalesInvoice');
+const TaxConfig = require('../../models/OrderFlow/TaxConfig');
+const { checkTaxRates } = require('./masterController');
+
+const ACTIVE = { status: { $ne: 'Inactive' } };
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const handle = (fn) => async (req, res) => {
@@ -15,17 +19,22 @@ const handle = (fn) => async (req, res) => {
   }
 };
 
-async function build(body) {
+// old = the order being edited. What it already uses stays allowed
+async function build(body, old) {
   const customer = body.partyId && await Customer.findById(body.partyId).lean();
   if (!customer) throw fail('Select a customer');
+  if (customer.status === 'Inactive' && String(old?.partyId) !== String(customer._id)) throw fail('This customer is Inactive');
   if (!body.deliveryDate) throw fail('Delivery date is required');
   if (!body.items?.length) throw fail('Add at least one item');
 
+  const oldIds = (old?.items || []).map((i) => String(i.itemId));
   const items = await Promise.all(body.items.map(async (i) => {
     const product = i.itemId && await Product.findById(i.itemId).lean();
     if (!product || !(Number(i.qty) > 0)) throw fail('Each row needs a product and a quantity above 0');
+    if (product.status === 'Inactive' && !oldIds.includes(String(product._id))) throw fail(`${product.name} is Inactive`);
     return { itemId: product._id, itemName: product.name, qty: Number(i.qty), rate: Number(i.rate) || 0, taxPercent: Number(i.taxPercent) || 0 };
   }));
+  await checkTaxRates(items.map((i) => i.taxPercent), (old?.items || []).map((i) => i.taxPercent));
 
   return {
     date: body.date || Date.now(),
@@ -41,8 +50,12 @@ async function build(body) {
 }
 
 exports.lookups = handle(async () => {
-  const [customers, products] = await Promise.all([Customer.find().lean(), Product.find().lean()]);
-  return { customers, products };
+  const [customers, products, taxes] = await Promise.all([
+    Customer.find(ACTIVE).lean(),
+    Product.find(ACTIVE).lean(),
+    TaxConfig.find({ status: 'Active' }).sort({ rate: 1 }).lean(),
+  ]);
+  return { customers, products, taxes };
 });
 
 exports.list = handle(async (req) => {
@@ -97,7 +110,7 @@ exports.create = handle(async (req) => {
 exports.update = handle(async (req) => {
   const order = await find(req.params.id);
   if (!['Draft', 'Confirmed'].includes(order.status)) throw fail(`A ${order.status} order cannot be edited`);
-  const doc = await build(req.body);
+  const doc = await build(req.body, order);
   if (order.status === 'Confirmed') doc.status = 'Confirmed';
   else if (doc.status !== order.status) order.statusHistory.push({ status: doc.status });
   order.set(doc);
@@ -122,7 +135,7 @@ exports.remove = handle(async (req) => {
   return {};
 });
 
-// Order se bane saare documents
+// All documents made from the order
 exports.linked = handle(async (req) => {
   const order = await find(req.params.id);
   const get = (Model, ids) => Model.find({ sourceId: { $in: ids } }).sort({ createdAt: 1 }).lean();

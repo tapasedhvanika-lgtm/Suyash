@@ -1,797 +1,361 @@
-﻿// import { useCallback, useEffect, useState } from 'react';
-
-// const BASE = (import.meta.env.VITE_API_URL || 'http://localhost:5009').replace(/\/(api\/?)?$/, '');
-// const API = `${BASE}/api/order-flow/warehouse`;
-// const EMPLOYEE_API = `${BASE}/api/employees?limit=1000`;
-// const getToken = () => localStorage.getItem('token');
-
-// const EMPTY = { code: '', name: '', type: '', location: '', managerId: '', managerName: '', status: 'Active' };
-// const TYPES = ['Raw Material', 'Finished Goods', 'WIP', 'Consumable', 'Subcontract', 'Tool', 'Scrap', 'Quarantine'];
-// const BIN = { binId: '', binCode: '', rack: '', row: '', column: '', capacity: '' };
-// const BIN_LABELS = ['Bin ID', 'Bin Code', 'Rack', 'Row', 'Column', 'Capacity (Units)'];
-// const PAGE_SIZES = [5, 10, 25, 50];
-// const fullName = (e) => e.name || e.fullName || `${e.firstName || e.FirstName || ''} ${e.lastName || e.LastName || ''}`.trim();
-
-// async function request(url, options = {}) {
-//   const res = await fetch(url, {
-//     ...options,
-//     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
-//   });
-//   const body = await res.json().catch(() => ({}));
-//   if (!res.ok) throw new Error(body.message || `Request failed (${res.status})`);
-//   return body;
-// }
-
-// const CSS = `
-// .wh-page { padding: 18px 24px 32px; color: #334155; }
-// .wh-page h1 { margin: 0 0 4px; font-size: 24px; font-weight: 700; color: #0b5c60; }
-// .wh-sub { margin: 0 0 20px; color: #64748b; font-size: 14px; }
-// .wh-card { background: #fff; border-radius: 14px; box-shadow: 0 1px 6px rgba(15,23,42,.08); margin-bottom: 20px; overflow: hidden; }
-// .wh-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 16px; }
-// .wh-search { position: relative; width: 100%; max-width: 448px; }
-// .wh-search svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: #94a3b8; }
-// .wh-page input, .wh-page select { box-sizing: border-box; width: 100%; height: 42px; padding: 0 14px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff; font: inherit; font-size: 14px; color: #334155; }
-// .wh-page .wh-search input { padding-left: 42px; }
-// .wh-page input:focus, .wh-page select:focus { outline: none; border-color: #0b5c60; box-shadow: 0 0 0 3px rgba(11,92,96,.14); }
-// .wh-page button { padding: 9px 18px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff; font: inherit; font-size: 14px; font-weight: 600; color: #334155; cursor: pointer; }
-// .wh-page button:disabled { opacity: .35; cursor: default; }
-// .wh-page button:focus-visible { outline: 2px solid #14918f; outline-offset: 2px; }
-// .wh-page .wh-btn { min-height: 40px; background: #0b5c60; border-color: #0b5c60; color: #fff; }
-// .wh-scroll { overflow-x: auto; }
-// .wh-page table { width: 100%; border-collapse: collapse; font-size: 14px; }
-// .wh-page th { background: #0b5c60; color: #fff; text-align: left; padding: 12px; font-size: 13px; text-transform: uppercase; white-space: nowrap; }
-// .wh-page td { padding: 13px 12px; border-bottom: 1px solid #f1f5f9; }
-// .wh-page th:last-child, .wh-page td:last-child { text-align: right; }
-// .wh-page .wh-check { width: 48px; }
-// .wh-page .wh-check input { width: 18px; height: 18px; padding: 0; cursor: pointer; accent-color: #0b5c60; }
-// .wh-page tbody tr:hover { background: #f8fcfc; }
-// .wh-page td.wh-code { color: #0f172a; font-weight: 600; }
-// .wh-page td.wh-empty { text-align: center; color: #64748b; padding: 44px; }
-// .wh-badge { display: inline-block; padding: 3px 12px; border-radius: 20px; font-size: 12px; background: #dcfce7; color: #15803d; }
-// .wh-badge.off { background: #fee2e2; color: #991b1b; }
-// .wh-page button.wh-dots { border: none; background: transparent; font-size: 20px; line-height: 1; padding: 0 10px; color: #475569; }
-// .wh-backdrop { position: fixed; inset: 0; z-index: 1500; }
-// .wh-menu { position: fixed; z-index: 1501; width: 140px; padding: 6px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 8px 24px rgba(15,23,42,.16); }
-// .wh-page .wh-menu button { display: block; width: 100%; border: none; text-align: left; padding: 8px 12px; }
-// .wh-page button.danger { color: #b91c1c; }
-// .wh-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 12px; color: #64748b; font-size: 12px; }
-// .wh-pager, .wh-pager label { display: flex; align-items: center; gap: 10px; }
-// .wh-pager { gap: 16px; }
-// .wh-page .wh-pager select { width: 56px; height: 28px; padding: 0 6px; font-size: 12px; }
-// .wh-page .wh-pager button { border: none; background: transparent; font-size: 20px; line-height: 1; padding: 2px 10px; }
-// .wh-error { margin: 0 0 14px; padding: 10px 14px; border-radius: 9px; background: #fef2f2; color: #991b1b; font-size: 14px; }
-// .wh-overlay { position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; padding: 16px; background: rgba(15,23,42,.55); }
-// .wh-modal { box-sizing: border-box; width: 100%; max-width: 720px; max-height: 90vh; overflow-y: auto; padding: 0 24px; border-radius: 14px; background: #fff; }
-// .wh-modal h2, .wh-steps { margin: 0 -24px; padding: 18px 24px; color: #fff; background: linear-gradient(120deg, #06393c, #00a9c7 55%, #06393c); }
-// .wh-modal h2 { font-size: 20px; }
-// .wh-steps { display: flex; justify-content: space-around; margin-bottom: 20px; padding-top: 0; font-size: 14px; }
-// .wh-steps b { opacity: .6; font-weight: 500; padding-bottom: 6px; border-bottom: 3px solid transparent; }
-// .wh-steps b.on { opacity: 1; font-weight: 700; border-color: #fff; }
-// .wh-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; }
-// .wh-grid label { display: grid; gap: 7px; font-size: 13px; font-weight: 600; color: #475569; }
-// .wh-view { margin-top: 20px; }
-// .wh-view p { margin: 0; }
-// .wh-view small { display: block; color: #64748b; }
-// .wh-bin { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0 0 14px; padding: 14px; border: 1px solid #e2e8f0; border-radius: 10px; }
-// .wh-bin legend { padding: 0 6px; font-size: 13px; font-weight: 700; color: #475569; }
-// .wh-modal-actions { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 10px; margin: 22px -24px 0; padding: 14px 24px; border-top: 1px solid #e2e8f0; background: #fff; }
-// @media (max-width: 700px) {
-//   .wh-page { padding: 18px 12px; }
-//   .wh-grid, .wh-bin { grid-template-columns: 1fr; }
-// }
-// `;
-
-// export default function WarehouseMaster() {
-//   const [search, setSearch] = useState('');
-//   const [query, setQuery] = useState({ search: '', page: 1, limit: 5 });
-//   const [result, setResult] = useState({ data: [], total: 0, totalPages: 1 });
-//   const [loading, setLoading] = useState(true);
-//   const [error, setError] = useState('');
-//   const [form, setForm] = useState(null);
-//   const [formError, setFormError] = useState('');
-//   const [saving, setSaving] = useState(false);
-//   const [step, setStep] = useState(1);
-//   const [employees, setEmployees] = useState([]);
-//   const [menu, setMenu] = useState(null);
-//   const [view, setView] = useState(null);
-//   const [selected, setSelected] = useState([]);
-
-//   // clear ticked rows whenever the list changes
-//   useEffect(() => {
-//     setSelected([]);
-//   }, [result]);
-
-//   useEffect(() => {
-//     request(EMPLOYEE_API)
-//       .then((r) => setEmployees(Array.isArray(r) ? r : r.data || []))
-//       .catch((e) => setError(`Manager list: ${e.message}`));
-//   }, []);
-
-//   useEffect(() => {
-//     const t = setTimeout(() => {
-//       setQuery((q) => (q.search === search.trim() ? q : { ...q, search: search.trim(), page: 1 }));
-//     }, 400);
-//     return () => clearTimeout(t);
-//   }, [search]);
-
-//   const load = useCallback(async (signal) => {
-//     setLoading(true);
-//     setError('');
-//     try {
-//       const params = new URLSearchParams(query);
-//       const res = await request(`${API}?${params}`, { signal });
-//       const data = { data: res.data, ...res.pagination };
-//       if (query.page > data.totalPages) setQuery((q) => ({ ...q, page: data.totalPages }));
-//       else setResult(data);
-//     } catch (e) {
-//       if (e.name !== 'AbortError') setError(e.message);
-//     }
-//     if (!signal?.aborted) setLoading(false);
-//   }, [query]);
-
-//   useEffect(() => {
-//     const controller = new AbortController();
-//     load(controller.signal);
-//     return () => controller.abort();
-//   }, [load]);
-
-//   const openForm = (row) => {
-//     setFormError('');
-//     setStep(1);
-//     setForm({ ...EMPTY, ...row, bins: row?.bins?.length ? row.bins : [{ ...BIN }] });
-//   };
-
-//   const save = async (e) => {
-//     e.preventDefault();
-//     if (step === 1) return setStep(2);
-//     setSaving(true);
-//     setFormError('');
-//     try {
-//       await request(form._id ? `${API}/${form._id}` : API, {
-//         method: form._id ? 'PUT' : 'POST',
-//         body: JSON.stringify({ ...form, bins: form.bins.filter((b) => b.binId || b.binCode) }),
-//       });
-//       setForm(null);
-//       await load();
-//     } catch (err) {
-//       setFormError(err.message);
-//     }
-//     setSaving(false);
-//   };
-
-//   const remove = async (row) => {
-//     if (!window.confirm(`Delete ${row.name}?`)) return;
-//     try {
-//       await request(`${API}/${row._id}`, { method: 'DELETE' });
-//       await load();
-//     } catch (e) {
-//       setError(e.message);
-//     }
-//   };
-
-//   const field = (name, label, props = {}) => (
-//     <label>
-//       {label}
-//       <input value={form[name]} onChange={(e) => setForm({ ...form, [name]: e.target.value })} {...props} />
-//     </label>
-//   );
-
-//   const select = (name, label, options) => (
-//     <label>
-//       {label}
-//       <select required value={form[name]} onChange={(e) => setForm({ ...form, [name]: e.target.value })}>
-//         <option value="" disabled>Select</option>
-//         {options.map((o) => <option key={o}>{o}</option>)}
-//       </select>
-//     </label>
-//   );
-
-//   const setBin = (i, key, value) =>
-//     setForm({ ...form, bins: form.bins.map((b, n) => (n === i ? { ...b, [key]: value } : b)) });
-
-//   const goTo = (page) => setQuery((q) => ({ ...q, page }));
-//   const from = result.total ? (query.page - 1) * query.limit + 1 : 0;
-//   const to = Math.min(query.page * query.limit, result.total);
-//   const allSelected = result.data.length > 0 && selected.length === result.data.length;
-
-//   return (
-//     <div className="wh-page">
-//       <style>{CSS}</style>
-//       <h1>Warehouse / Location</h1>
-//       <p className="wh-sub">Manage stores, warehouses and job-work locations where stock is kept</p>
-
-//       <div className="wh-card wh-toolbar">
-//         <div className="wh-search">
-//           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-//             <circle cx="11" cy="11" r="7" />
-//             <path d="M21 21l-4.3-4.3" />
-//           </svg>
-//           <input
-//             type="search"
-//             value={search}
-//             onChange={(e) => setSearch(e.target.value)}
-//             placeholder="Search by code, name, type, location, manager..."
-//             aria-label="Search locations"
-//           />
-//         </div>
-//         <button className="wh-btn" onClick={() => openForm()}>+ Add Location</button>
-//       </div>
-
-//       {error && <p className="wh-error" role="alert">{error}</p>}
-
-//       <div className="wh-card">
-//         <div className="wh-scroll">
-//           <table>
-//             <thead>
-//               <tr>
-//                 <th className="wh-check">
-//                   <input
-//                     type="checkbox"
-//                     aria-label="Select all"
-//                     checked={allSelected}
-//                     onChange={(e) => setSelected(e.target.checked ? result.data.map((r) => r._id) : [])}
-//                   />
-//                 </th>
-//                 {['Code', 'Name', 'Type', 'Location', 'Manager', 'Status', 'Actions'].map((h) => <th key={h}>{h}</th>)}
-//               </tr>
-//             </thead>
-//             <tbody>
-//               {loading || !result.data.length ? (
-//                 <tr><td colSpan="8" className="wh-empty">{loading ? 'Loading...' : 'No locations found'}</td></tr>
-//               ) : (
-//                 result.data.map((r) => (
-//                   <tr key={r._id}>
-//                     <td className="wh-check">
-//                       <input
-//                         type="checkbox"
-//                         aria-label={`Select ${r.name}`}
-//                         checked={selected.includes(r._id)}
-//                         onChange={(e) =>
-//                           setSelected(e.target.checked ? [...selected, r._id] : selected.filter((id) => id !== r._id))
-//                         }
-//                       />
-//                     </td>
-//                     <td className="wh-code">{r.code}</td>
-//                     <td>{r.name}</td>
-//                     <td>{r.type}</td>
-//                     <td>{r.location}</td>
-//                     <td>{r.managerName || '-'}</td>
-//                     <td><span className={`wh-badge ${r.status === 'Active' ? '' : 'off'}`}>{r.status}</span></td>
-//                     <td>
-//                       <button
-//                         className="wh-dots"
-//                         aria-label={`Actions for ${r.name}`}
-//                         onClick={(e) => {
-//                           const box = e.currentTarget.getBoundingClientRect();
-//                           setMenu({ row: r, top: box.bottom + 4, left: box.right - 140 });
-//                         }}
-//                       >
-//                         ⋮
-//                       </button>
-//                     </td>
-//                   </tr>
-//                 ))
-//               )}
-//             </tbody>
-//           </table>
-//         </div>
-//         <div className="wh-footer">
-//           <span>Total: {result.total} record(s)</span>
-//           <div className="wh-pager">
-//             <label>
-//               Rows per page:
-//               <select
-//                 value={query.limit}
-//                 onChange={(e) => setQuery((q) => ({ ...q, page: 1, limit: Number(e.target.value) }))}
-//               >
-//                 {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
-//               </select>
-//             </label>
-//             <span>{from}–{to} of {result.total}</span>
-//             <button aria-label="Previous page" disabled={loading || query.page <= 1} onClick={() => goTo(query.page - 1)}>‹</button>
-//             <button aria-label="Next page" disabled={loading || query.page >= result.totalPages} onClick={() => goTo(query.page + 1)}>›</button>
-//           </div>
-//         </div>
-//       </div>
-
-//       {menu && (
-//         <>
-//           <div className="wh-backdrop" onClick={() => setMenu(null)} onWheel={() => setMenu(null)} />
-//           <div className="wh-menu" style={{ top: menu.top, left: menu.left }}>
-//             <button onClick={() => { setView(menu.row); setMenu(null); }}>View</button>
-//             <button onClick={() => { openForm(menu.row); setMenu(null); }}>Edit</button>
-//             <button className="danger" onClick={() => { remove(menu.row); setMenu(null); }}>Delete</button>
-//           </div>
-//         </>
-//       )}
-
-//       {view && (
-//         <div className="wh-overlay">
-//           <div className="wh-modal">
-//             <h2>Warehouse Details</h2>
-//             <div className="wh-grid wh-view">
-//               {[['Code', view.code], ['Name', view.name], ['Type', view.type], ['Location', view.location],
-//                 ['Manager', view.managerName], ['Status', view.status], ['Bins', view.bins?.length || 0]].map(([k, v]) => (
-//                 <p key={k}><small>{k}</small>{v || v === 0 ? v : '-'}</p>
-//               ))}
-//             </div>
-//             <div className="wh-modal-actions">
-//               <button onClick={() => setView(null)}>Close</button>
-//             </div>
-//           </div>
-//         </div>
-//       )}
-
-//       {form && (
-//         <div className="wh-overlay">
-//           <form className="wh-modal" onSubmit={save}>
-//             <h2>{form._id ? 'Edit' : 'Add'} Warehouse</h2>
-//             <p className="wh-steps">
-//               <b className={step === 1 ? 'on' : ''}>1. Warehouse Details</b>
-//               <b className={step === 2 ? 'on' : ''}>2. Bins Configuration</b>
-//             </p>
-//             {formError && <p className="wh-error" role="alert">{formError}</p>}
-//             {step === 1 ? (
-//               <div className="wh-grid">
-//                 {field('code', 'Warehouse ID *', { required: true, autoFocus: true })}
-//                 {field('name', 'Warehouse name *', { required: true })}
-//                 {select('type', 'Warehouse type *', TYPES)}
-//                 {field('location', 'Location *', { required: true })}
-//                 <label>
-//                   Manager *
-//                   <select
-//                     required
-//                     value={form.managerId}
-//                     onChange={(e) => {
-//                       const emp = employees.find((x) => x._id === e.target.value);
-//                       setForm({ ...form, managerId: e.target.value, managerName: emp ? fullName(emp) : '' });
-//                     }}
-//                   >
-//                     <option value="" disabled>Select manager</option>
-//                     {employees.map((e) => <option key={e._id} value={e._id}>{fullName(e)}</option>)}
-//                   </select>
-//                 </label>
-//                 {select('status', 'Status', ['Active', 'Inactive'])}
-//               </div>
-//             ) : (
-//               <>
-//                 {form.bins.map((bin, i) => (
-//                   <fieldset key={i} className="wh-bin">
-//                     <legend>Bin #{i + 1}</legend>
-//                     {Object.keys(BIN).map((key, n) => (
-//                       <input
-//                         key={key}
-//                         type={key === 'capacity' ? 'number' : 'text'}
-//                         min="0"
-//                         placeholder={BIN_LABELS[n]}
-//                         aria-label={BIN_LABELS[n]}
-//                         value={bin[key] ?? ''}
-//                         onChange={(e) => setBin(i, key, e.target.value)}
-//                       />
-//                     ))}
-//                     {form.bins.length > 1 && (
-//                       <button type="button" className="danger" onClick={() => setForm({ ...form, bins: form.bins.filter((_, n) => n !== i) })}>Remove</button>
-//                     )}
-//                   </fieldset>
-//                 ))}
-//                 <button type="button" onClick={() => setForm({ ...form, bins: [...form.bins, { ...BIN }] })}>+ Add Another Bin</button>
-//               </>
-//             )}
-//             <div className="wh-modal-actions">
-//               <button type="button" onClick={() => setForm(null)}>Cancel</button>
-//               {step === 2 && <button type="button" onClick={() => setStep(1)}>Back</button>}
-//               <button className="wh-btn" disabled={saving}>{step === 1 ? 'Next' : saving ? 'Saving...' : form._id ? 'Save' : 'Create Warehouse'}</button>
-//             </div>
-//           </form>
-//         </div>
-//       )}
-//     </div>
-//   );
-// }
-
-
-import { useCallback, useEffect, useState } from 'react';
+﻿import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import axios from 'axios';
 import BASE_URL from '../../../config/Config';
 
 const BASE = BASE_URL.replace(/\/(api\/?)?$/, '');
 const API = `${BASE}/api/order-flow/warehouse`;
-const EMPLOYEE_API = `${BASE}/api/employees?limit=1000`;
-const getToken = () => localStorage.getItem('token');
+const FONT = { fontFamily: 'Roboto, Helvetica, Arial, sans-serif' };
+const TYPES = ['Finished Goods', 'Semi Finished Goods'];
+const EMPTY_FORM = { code: '', name: '', type: '', location: '', status: 'Active' };
+const FIELDS = [
+  { key: 'code', label: 'Warehouse ID *', placeholder: 'e.g., WH-001', upper: true, max: 16 },
+  { key: 'name', label: 'Warehouse Name *', placeholder: 'e.g., Main Store', max: 100 },
+  { key: 'type', label: 'Warehouse Type *', options: ['', ...TYPES] },
+  { key: 'location', label: 'Location *', placeholder: 'e.g., Satpur MIDC, Nashik', max: 100 },
+  { key: 'status', label: 'Status', options: ['Active', 'Inactive'] }
+];
 
-const EMPTY = { code: '', name: '', type: '', location: '', managerId: '', managerName: '', status: 'Active' };
-const TYPES = ['Raw Material', 'Finished Goods', 'WIP', 'Consumable', 'Subcontract', 'Tool', 'Scrap', 'Quarantine'];
-const BIN = { binId: '', binCode: '', rack: '', row: '', column: '', capacity: '' };
-const BIN_LABELS = ['Bin ID', 'Bin Code', 'Rack', 'Row', 'Column', 'Capacity (Units)'];
-const PAGE_SIZES = [5, 10, 25, 50];
-const fullName = (e) => e.name || e.fullName || `${e.firstName || e.FirstName || ''} ${e.lastName || e.LastName || ''}`.trim();
+const validate = ({ code, name, type, location }) => {
+  const errors = {};
+  if (!code) errors.code = 'Warehouse ID is required';
+  else if (!/^[A-Z]{2,5}-[A-Z0-9]{2,10}$/.test(code)) errors.code = 'ID must look like WH-001 or WH-FG02';
+  if (!name) errors.name = 'Name is required';
+  else if (name.length < 3) errors.name = 'Name must be at least 3 characters';
+  if (!TYPES.includes(type)) errors.type = 'Select a warehouse type';
+  if (!location) errors.location = 'Location is required';
+  else if (!/^(?=.*[A-Za-z])[A-Za-z0-9 ,./()-]{3,100}$/.test(location)) {
+    errors.location = 'Enter at least 3 characters, including letters';
+  }
+  return errors;
+};
 
-async function request(url, options = {}) {
-  const res = await fetch(url, {
-    ...options,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.message || `Request failed (${res.status})`);
-  return body;
-}
+const checkboxClass = 'w-[18px] h-[18px] align-middle cursor-pointer accent-[#0A5C60]';
+const primaryBtn = 'bg-[#063C3F] text-white rounded-lg text-sm font-semibold hover:bg-[#0A5C60] transition disabled:opacity-50';
+const menuItem = 'w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50';
+const statusClass = (status) =>
+  `px-3 py-1 rounded-full text-xs font-medium ${status === 'Active' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`;
 
-const CSS = `
-.wh-page { padding: 24px; color: #151c26; font-family: Roboto, Helvetica, Arial, sans-serif; }
-.wh-page.wh-portal { padding: 0; }
-.wh-page h1 { margin: 0 0 4px; font-size: 24px; font-weight: 700; color: #151c26; }
-.wh-sub { margin: 0 0 24px; color: #4b5563; font-size: 14px; }
-.wh-card { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; box-shadow: 0 1px 4px rgba(15,23,42,.06); margin-bottom: 24px; overflow: hidden; }
-.wh-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 16px; }
-.wh-search { position: relative; width: 100%; max-width: 570px; }
-.wh-search svg { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); color: #94a3b8; }
-.wh-page input, .wh-page select { box-sizing: border-box; width: 100%; height: 45px; padding: 0 14px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; font: inherit; font-size: 14px; color: #151c26; }
-.wh-page .wh-search input { padding-left: 46px; }
-.wh-page input:focus, .wh-page select:focus { outline: none; border-color: #0a5c60; box-shadow: 0 0 0 3px rgba(10,92,96,.14); }
-.wh-page button { padding: 9px 18px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; font: inherit; font-size: 14px; font-weight: 600; color: #374151; cursor: pointer; }
-.wh-page button:disabled { opacity: .35; cursor: default; }
-.wh-page .wh-btn { min-height: 45px; padding: 0 24px; background: #063c3f; border-color: #063c3f; color: #fff; }
-.wh-page .wh-btn:hover { background: #0a5c60; }
-.wh-scroll { overflow-x: auto; }
-.wh-page table { width: 100%; border-collapse: collapse; font-size: 14px; }
-.wh-page th { background: #063c3f; color: #fff; text-align: left; vertical-align: middle; padding: 20px 12px; white-space: nowrap; }
-.wh-page td { padding: 20px 12px; vertical-align: middle; border-bottom: 1px solid #e5e7eb; }
-.wh-page th:last-child, .wh-page td:last-child { text-align: right; padding-right: 24px; }
-.wh-page th.wh-check, .wh-page td.wh-check { width: 56px; padding-left: 24px; text-align: left; }
-.wh-page .wh-check input { display: block; width: 18px; height: 18px; margin: 0; padding: 0; cursor: pointer; accent-color: #0a5c60; }
-.wh-page tbody tr:hover { background: #f9fafb; }
-.wh-page td.wh-code { font-weight: 700; }
-.wh-page td.wh-empty { text-align: center; color: #64748b; padding: 44px; }
-.wh-badge { display: inline-block; padding: 4px 12px; border-radius: 20px; font-size: 12px; background: #dcfce7; color: #15803d; }
-.wh-badge.off { background: #fee2e2; color: #991b1b; }
-.wh-page button.wh-dots { border: none; background: transparent; font-size: 20px; line-height: 1; padding: 0 10px; }
-.wh-backdrop { position: fixed; inset: 0; z-index: 1500; }
-.wh-menu { position: fixed; z-index: 1501; width: 140px; padding: 6px; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; box-shadow: 0 8px 24px rgba(15,23,42,.16); }
-.wh-page .wh-menu button { display: block; width: 100%; border: none; text-align: left; padding: 8px 12px; }
-.wh-page button.danger { color: #b91c1c; }
-.wh-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 24px; color: #64748b; font-size: 12px; }
-.wh-pager, .wh-pager label { display: flex; align-items: center; gap: 10px; }
-.wh-page .wh-pager select { width: 56px; height: 28px; padding: 0 6px; font-size: 12px; }
-.wh-page .wh-pager button { border: none; background: transparent; font-size: 20px; line-height: 1; padding: 2px 10px; }
-.wh-error { margin: 0 0 14px; padding: 10px 14px; border-radius: 8px; background: #fef2f2; color: #991b1b; font-size: 14px; }
-.wh-overlay { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 88px 16px 16px; background: rgba(0,0,0,.5); }
-.wh-modal { box-sizing: border-box; width: 100%; max-width: 720px; max-height: 100%; overflow-y: auto; padding: 0 24px; border-radius: 16px; background: #fff; }
-.wh-page .wh-modal h2 { margin: 0 -24px 20px; padding: 18px 24px; border-bottom: 1px solid #e5e7eb; font-size: 20px; }
-.wh-steps { display: flex; justify-content: space-around; margin: 0 0 20px; font-size: 14px; color: #063c3f; }
-.wh-steps b { opacity: .55; font-weight: 500; padding-bottom: 6px; border-bottom: 3px solid transparent; }
-.wh-steps b.on { opacity: 1; font-weight: 700; border-color: #063c3f; }
-.wh-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; }
-.wh-grid label { display: grid; gap: 7px; font-size: 14px; font-weight: 500; color: #374151; }
-.wh-view p { margin: 0; }
-.wh-view small { display: block; color: #64748b; }
-.wh-bin { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0 0 14px; padding: 14px; border: 1px solid #e5e7eb; border-radius: 10px; }
-.wh-bin legend { padding: 0 6px; font-size: 13px; font-weight: 700; color: #475569; }
-.wh-modal-actions { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 10px; margin: 22px -24px 0; padding: 14px 24px; border-top: 1px solid #e5e7eb; background: #fff; }
-@media (max-width: 700px) {
-  .wh-page { padding: 18px 12px; }
-  .wh-grid, .wh-bin { grid-template-columns: 1fr; }
-}
-`;
-
-// Popup body mein render hota hai taaki navbar ke peeche na chhupe
-const Popup = ({ children }) =>
+// Popup is rendered in body so that the navbar does not cover it
+const Modal = ({ title, onClose, children }) =>
   createPortal(
-    <div className="wh-page wh-portal">
-      <div className="wh-overlay">{children}</div>
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center" style={{ ...FONT, zIndex: 9999, padding: '88px 16px 16px' }}>
+      <div role="dialog" aria-modal="true" aria-label={title} className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-full flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
+          <h2 className="text-xl font-bold text-[#151C26]">{title}</h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-2xl leading-none text-gray-400 hover:text-gray-600">×</button>
+        </div>
+        <div className="p-6 overflow-y-auto min-h-0">{children}</div>
+      </div>
     </div>,
     document.body
   );
 
-export default function WarehouseMaster() {
+// View details popup: information card
+const ViewDetails = ({ row, onClose }) => (
+  <Modal title="Warehouse Details" onClose={onClose}>
+    <div className="-m-6 p-6 bg-[#F8FFFC] space-y-4">
+      <section className="bg-white border border-gray-200 rounded-xl shadow-sm p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <h3 className="flex items-center gap-2 text-base font-bold text-[#063C3F]">
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 21V8l9-5 9 5v13M8 21v-8h8v8" />
+            </svg>
+            Basic Information
+          </h3>
+          <span className={statusClass(row.status)}>{row.status === 'Active' ? '✓ ' : ''}{row.status}</span>
+        </div>
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+          {FIELDS.map((f) => (
+            <div key={f.key} className="min-w-0">
+              <dt className="text-xs font-bold uppercase tracking-wide text-gray-500">{f.label.replace(' *', '')}</dt>
+              <dd className={`mt-1.5 break-words ${f.key === 'code' ? 'font-mono font-bold text-[#063C3F]' : 'text-[#151C26]'}`}>
+                {row[f.key] || '-'}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+      <div className="flex justify-end">
+        <button type="button" onClick={onClose} className="px-6 py-2.5 text-sm bg-white border border-gray-300 rounded-lg text-gray-600 hover:bg-gray-100">Close</button>
+      </div>
+    </div>
+  </Modal>
+);
+
+const WarehouseMaster = () => {
+  const [rows, setRows] = useState([]);
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState({ search: '', page: 1, limit: 5 });
-  const [result, setResult] = useState({ data: [], total: 0, totalPages: 1 });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [form, setForm] = useState(null);
-  const [formError, setFormError] = useState('');
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [listError, setListError] = useState('');
+  const [showModal, setShowModal] = useState(false);
+  const [viewRow, setViewRow] = useState(null);
+  const [editId, setEditId] = useState(null);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [errors, setErrors] = useState({});
+  const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [step, setStep] = useState(1);
-  const [employees, setEmployees] = useState([]);
-  const [menu, setMenu] = useState(null);
-  const [view, setView] = useState(null);
+  const [openActionId, setOpenActionId] = useState(null);
   const [selected, setSelected] = useState([]);
+  const actionMenuRef = useRef(null);
+  const config = { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } };
+  const { page, limit } = query;
 
-  // List badalne par tick hataye
-  useEffect(() => {
-    setSelected([]);
-  }, [result]);
+  const allSelected = rows.length > 0 && rows.every((r) => selected.includes(r._id));
+  const someSelected = rows.some((r) => selected.includes(r._id));
+  const toggleAll = () => setSelected(allSelected ? [] : rows.map((r) => r._id));
+  const toggleRow = (id) =>
+    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
-  useEffect(() => {
-    request(EMPLOYEE_API)
-      .then((r) => setEmployees(Array.isArray(r) ? r : r.data || []))
-      .catch((e) => setError(`Manager list: ${e.message}`));
-  }, []);
-
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setQuery((q) => (q.search === search.trim() ? q : { ...q, search: search.trim(), page: 1 }));
-    }, 400);
-    return () => clearTimeout(t);
-  }, [search]);
-
-  const load = useCallback(async (signal) => {
+  // Server side pagination and search
+  const fetchData = useCallback(async (signal) => {
     setLoading(true);
-    setError('');
+    setListError('');
     try {
-      const params = new URLSearchParams(query);
-      const res = await request(`${API}?${params}`, { signal });
-      const list = res.data || [];
-      const total = res.pagination?.total ?? list.length;
-      const totalPages = Math.max(1, res.pagination?.totalPages ?? Math.ceil(total / query.limit));
-      if (query.page > totalPages) setQuery((q) => ({ ...q, page: totalPages }));
-      else setResult({ data: list, total, totalPages });
-    } catch (e) {
-      if (e.name !== 'AbortError') setError(e.message);
+      const res = await axios.get(API, { ...config, params: query, signal });
+      const { total: count, totalPages: pages } = res.data.pagination;
+      // After deleting the last record of a page, go back one page
+      if (query.page > pages) {
+        setQuery((q) => ({ ...q, page: pages }));
+        return;
+      }
+      setRows(res.data.data);
+      setTotal(count);
+      setTotalPages(pages);
+      setSelected([]);
+    } catch (err) {
+      if (axios.isCancel(err)) return;
+      setListError(err.response?.data?.message || 'Error loading warehouses');
     }
-    if (!signal?.aborted) setLoading(false);
+    setLoading(false);
   }, [query]);
 
   useEffect(() => {
     const controller = new AbortController();
-    load(controller.signal);
+    fetchData(controller.signal);
     return () => controller.abort();
-  }, [load]);
+  }, [fetchData]);
 
-  const openForm = (row) => {
-    setFormError('');
-    setStep(1);
-    setForm({ ...EMPTY, ...row, bins: row?.bins?.length ? row.bins : [{ ...BIN }] });
+  // Search after the user stops typing
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setQuery((q) => (q.search === search.trim() ? q : { ...q, search: search.trim(), page: 1 }));
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  // Close action menu on outside click
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (actionMenuRef.current && !actionMenuRef.current.contains(e.target)) setOpenActionId(null);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const openForm = (data, id) => {
+    setForm(data);
+    setEditId(id);
+    setErrors({});
+    setSaveError('');
+    setOpenActionId(null);
+    setShowModal(true);
+  };
+  const handleOpenEdit = (row) =>
+    openForm({
+      ...Object.fromEntries(Object.keys(EMPTY_FORM).map((k) => [k, row[k] || EMPTY_FORM[k]])),
+      // An old type which is no longer in the list must be selected again
+      type: TYPES.includes(row.type) ? row.type : ''
+    }, row._id);
+
+  const handleChange = (field, raw) => {
+    let value = field.upper ? raw.toUpperCase() : raw;
+    setForm((prev) => ({ ...prev, [field.key]: value }));
+    setErrors((prev) => ({ ...prev, [field.key]: undefined }));
   };
 
-  const save = async (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (step === 1) return setStep(2);
+    const data = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v.trim()]));
+    const found = validate(data);
+    setErrors(found);
+    setSaveError('');
+    if (Object.keys(found).length) return;
     setSaving(true);
-    setFormError('');
     try {
-      await request(form._id ? `${API}/${form._id}` : API, {
-        method: form._id ? 'PUT' : 'POST',
-        body: JSON.stringify({ ...form, bins: form.bins.filter((b) => b.binId || b.binCode) }),
-      });
-      setForm(null);
-      await load();
+      if (editId) await axios.put(`${API}/${editId}`, data, config);
+      else await axios.post(API, data, config);
+      setShowModal(false);
+      fetchData();
     } catch (err) {
-      setFormError(err.message);
+      const message = err.response?.data?.message || 'Error saving record';
+      setSaveError(message.replace(/^.*?[Vv]alidation failed: /, ''));
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
-  const remove = async (row) => {
+  const handleDelete = async (row) => {
+    setOpenActionId(null);
     if (!window.confirm(`Delete ${row.name}?`)) return;
     try {
-      await request(`${API}/${row._id}`, { method: 'DELETE' });
-      await load();
-    } catch (e) {
-      setError(e.message);
+      await axios.delete(`${API}/${row._id}`, config);
+      fetchData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Error deleting record');
     }
   };
 
-  const field = (name, label, props = {}) => (
-    <label>
-      {label}
-      <input value={form[name]} onChange={(e) => setForm({ ...form, [name]: e.target.value })} {...props} />
-    </label>
-  );
-
-  const select = (name, label, options) => (
-    <label>
-      {label}
-      <select required value={form[name]} onChange={(e) => setForm({ ...form, [name]: e.target.value })}>
-        <option value="" disabled>Select</option>
-        {options.map((o) => <option key={o}>{o}</option>)}
-      </select>
-    </label>
-  );
-
-  const setBin = (i, key, value) =>
-    setForm({ ...form, bins: form.bins.map((b, n) => (n === i ? { ...b, [key]: value } : b)) });
-
-  const goTo = (page) => setQuery((q) => ({ ...q, page }));
-  const from = result.total ? (query.page - 1) * query.limit + 1 : 0;
-  const to = Math.min(query.page * query.limit, result.total);
-  const allSelected = result.data.length > 0 && selected.length === result.data.length;
+  const goTo = (next) => setQuery((q) => ({ ...q, page: next }));
 
   return (
-    <div className="wh-page">
-      <style>{CSS}</style>
-      <h1>Warehouse / Location</h1>
-      <p className="wh-sub">Manage stores, warehouses and job-work locations where stock is kept</p>
+    <div className="p-6 bg-[#F8FFFC] min-h-screen" style={FONT}>
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold text-[#151C26]">Warehouse / Location</h1>
+        <p className="text-sm text-gray-600 mt-1">Manage stores, warehouses and job-work locations where stock is kept</p>
+      </div>
 
-      <div className="wh-card wh-toolbar">
-        <div className="wh-search">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="11" cy="11" r="7" />
-            <path d="M21 21l-4.3-4.3" />
-          </svg>
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="relative flex-1 max-w-xl">
           <input
-            type="search"
+            type="text"
+            placeholder="Search by code, name, type, location..."
+            aria-label="Search warehouses"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by code, name, type, location, manager..."
-            aria-label="Search locations"
+            className="w-full h-[45px] pl-12 pr-4 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#0A5C60]"
           />
+          <svg className="w-5 h-5 text-gray-400 absolute left-4 top-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
         </div>
-        <button className="wh-btn" onClick={() => openForm()}>+ Add Location</button>
+        <button onClick={() => openForm(EMPTY_FORM, null)} className={`${primaryBtn} flex items-center gap-3 px-6 h-[45px]`}>
+          <span className="text-xl leading-none">+</span> Add Location
+        </button>
       </div>
 
-      {error && <p className="wh-error" role="alert">{error}</p>}
+      {listError && <p role="alert" className="mb-4 p-3 rounded-lg bg-red-50 text-red-800 text-sm">{listError}</p>}
 
-      <div className="wh-card">
-        <div className="wh-scroll">
-          <table>
-            <thead>
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200">
+        <table className="w-full text-sm text-left">
+          <thead>
+            <tr className="bg-[#063C3F] text-white">
+              <th className="px-6 py-5 w-20 rounded-tl-xl">
+                <input
+                  type="checkbox" aria-label="Select all" checked={allSelected}
+                  ref={(el) => { if (el) el.indeterminate = someSelected && !allSelected; }}
+                  onChange={toggleAll} className={checkboxClass}
+                />
+              </th>
+              {[['Code', 'w-[14%]'], ['Name', 'w-[21%]'], ['Type', 'w-[20%]'], ['Location', 'w-[21%]'], ['Status', 'w-[12%]']].map(([h, width]) => (
+                <th key={h} className={`px-3 py-5 font-bold ${width}`}>{h}</th>
+              ))}
+              <th className="px-6 py-5 font-bold text-center rounded-tr-xl">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading || rows.length === 0 ? (
               <tr>
-                <th className="wh-check">
-                  <input
-                    type="checkbox"
-                    aria-label="Select all"
-                    checked={allSelected}
-                    ref={(el) => { if (el) el.indeterminate = selected.length > 0 && !allSelected; }}
-                    onChange={(e) => setSelected(e.target.checked ? result.data.map((r) => r._id) : [])}
-                  />
-                </th>
-                {['Code', 'Name', 'Type', 'Location', 'Manager', 'Status', 'Actions'].map((h) => <th key={h}>{h}</th>)}
+                <td colSpan={7} className="p-10 text-center text-gray-400">{loading ? 'Loading...' : 'No locations found'}</td>
               </tr>
-            </thead>
-            <tbody>
-              {loading || !result.data.length ? (
-                <tr><td colSpan="8" className="wh-empty">{loading ? 'Loading...' : 'No locations found'}</td></tr>
-              ) : (
-                result.data.map((r) => (
-                  <tr key={r._id}>
-                    <td className="wh-check">
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${r.name}`}
-                        checked={selected.includes(r._id)}
-                        onChange={(e) =>
-                          setSelected(e.target.checked ? [...selected, r._id] : selected.filter((id) => id !== r._id))
-                        }
-                      />
-                    </td>
-                    <td className="wh-code">{r.code}</td>
-                    <td>{r.name}</td>
-                    <td>{r.type}</td>
-                    <td>{r.location}</td>
-                    <td>{r.managerName || '-'}</td>
-                    <td><span className={`wh-badge ${r.status === 'Active' ? '' : 'off'}`}>{r.status}</span></td>
-                    <td>
-                      <button
-                        className="wh-dots"
-                        aria-label={`Actions for ${r.name}`}
-                        onClick={(e) => {
-                          const box = e.currentTarget.getBoundingClientRect();
-                          setMenu({ row: r, top: box.bottom + 4, left: box.right - 140 });
-                        }}
-                      >
-                        ⋮
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-        <div className="wh-footer">
-          <span>
-            Total: {result.total} record(s)
+            ) : (
+              rows.map((row) => (
+                <tr key={row._id} className="border-b border-gray-200 hover:bg-gray-50 transition">
+                  <td className="px-6 py-5">
+                    <input
+                      type="checkbox" aria-label={`Select ${row.name}`}
+                      checked={selected.includes(row._id)}
+                      onChange={() => toggleRow(row._id)} className={checkboxClass}
+                    />
+                  </td>
+                  <td className="px-3 py-5 font-bold text-[#151C26]">{row.code}</td>
+                  <td className="px-3 py-5 text-[#151C26]">{row.name}</td>
+                  <td className="px-3 py-5 text-[#151C26]">{row.type}</td>
+                  <td className="px-3 py-5 text-[#151C26]">{row.location}</td>
+                  <td className="px-3 py-5"><span className={statusClass(row.status)}>{row.status}</span></td>
+                  <td className="px-6 py-5 text-center relative">
+                    <button
+                      onClick={() => setOpenActionId(openActionId === row._id ? null : row._id)}
+                      aria-label="Actions" className="px-2 text-xl font-bold text-gray-600 rounded-md hover:bg-gray-100"
+                    >⋮</button>
+                    {openActionId === row._id && (
+                      <div ref={actionMenuRef} className="absolute right-6 top-14 text-left w-40 bg-white rounded-lg shadow-lg border border-gray-200 z-50 py-1">
+                        <button onClick={() => { setViewRow(row); setOpenActionId(null); }} className={`${menuItem} text-gray-700`}>View Details</button>
+                        <button onClick={() => handleOpenEdit(row)} className={`${menuItem} text-gray-700`}>Edit</button>
+                        <button onClick={() => handleDelete(row)} className={`${menuItem} text-red-600`}>Delete</button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+
+        <div className="flex items-center justify-between px-6 py-3 text-xs text-gray-500">
+          <div>
+            Total: {total} record(s)
             {selected.length > 0 && ` | ${selected.length} selected`}
-          </span>
-          <div className="wh-pager">
-            <label>
+          </div>
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-1">
               Rows per page:
               <select
-                value={query.limit}
+                value={limit}
                 onChange={(e) => setQuery((q) => ({ ...q, page: 1, limit: Number(e.target.value) }))}
+                className="border border-gray-200 rounded px-2 py-1"
               >
-                {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
+                {[5, 10, 25, 50].map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
             </label>
-            <span>{from}–{to} of {result.total}</span>
-            <button aria-label="Previous page" disabled={loading || query.page <= 1} onClick={() => goTo(query.page - 1)}>‹</button>
-            <button aria-label="Next page" disabled={loading || query.page >= result.totalPages} onClick={() => goTo(query.page + 1)}>›</button>
+            <div>{total === 0 ? 0 : (page - 1) * limit + 1}–{Math.min(page * limit, total)} of {total}</div>
+            <button onClick={() => goTo(page - 1)} disabled={loading || page <= 1} aria-label="Previous page" className="px-2 text-lg disabled:opacity-40">‹</button>
+            <button onClick={() => goTo(page + 1)} disabled={loading || page >= totalPages} aria-label="Next page" className="px-2 text-lg disabled:opacity-40">›</button>
           </div>
         </div>
       </div>
 
-      {menu && (
-        <>
-          <div className="wh-backdrop" onClick={() => setMenu(null)} onWheel={() => setMenu(null)} />
-          <div className="wh-menu" style={{ top: menu.top, left: menu.left }}>
-            <button onClick={() => { setView(menu.row); setMenu(null); }}>View</button>
-            <button onClick={() => { openForm(menu.row); setMenu(null); }}>Edit</button>
-            <button className="danger" onClick={() => { remove(menu.row); setMenu(null); }}>Delete</button>
-          </div>
-        </>
-      )}
-
-      {view && (
-        <Popup>
-          <div className="wh-modal">
-            <h2>Warehouse Details</h2>
-            <div className="wh-grid wh-view">
-              {[['Code', view.code], ['Name', view.name], ['Type', view.type], ['Location', view.location],
-                ['Manager', view.managerName], ['Status', view.status], ['Bins', view.bins?.length || 0]].map(([k, v]) => (
-                <p key={k}><small>{k}</small>{v || v === 0 ? v : '-'}</p>
-              ))}
-            </div>
-            <div className="wh-modal-actions">
-              <button onClick={() => setView(null)}>Close</button>
-            </div>
-          </div>
-        </Popup>
-      )}
-
-      {form && (
-        <Popup>
-          <form className="wh-modal" onSubmit={save}>
-            <h2>{form._id ? 'Edit' : 'Add'} Warehouse</h2>
-            <p className="wh-steps">
-              <b className={step === 1 ? 'on' : ''}>1. Warehouse Details</b>
-              <b className={step === 2 ? 'on' : ''}>2. Bins Configuration</b>
-            </p>
-            {formError && <p className="wh-error" role="alert">{formError}</p>}
-            {step === 1 ? (
-              <div className="wh-grid">
-                {field('code', 'Warehouse ID *', { required: true, autoFocus: true })}
-                {field('name', 'Warehouse name *', { required: true })}
-                {select('type', 'Warehouse type *', TYPES)}
-                {field('location', 'Location *', { required: true })}
-                <label>
-                  Manager *
-                  <select
-                    required
-                    value={form.managerId}
-                    onChange={(e) => {
-                      const emp = employees.find((x) => x._id === e.target.value);
-                      setForm({ ...form, managerId: e.target.value, managerName: emp ? fullName(emp) : '' });
-                    }}
-                  >
-                    <option value="" disabled>Select manager</option>
-                    {employees.map((e) => <option key={e._id} value={e._id}>{fullName(e)}</option>)}
-                  </select>
-                </label>
-                {select('status', 'Status', ['Active', 'Inactive'])}
-              </div>
-            ) : (
-              <>
-                {form.bins.map((bin, i) => (
-                  <fieldset key={i} className="wh-bin">
-                    <legend>Bin #{i + 1}</legend>
-                    {Object.keys(BIN).map((key, n) => (
-                      <input
-                        key={key}
-                        type={key === 'capacity' ? 'number' : 'text'}
-                        min="0"
-                        placeholder={BIN_LABELS[n]}
-                        aria-label={BIN_LABELS[n]}
-                        value={bin[key] ?? ''}
-                        onChange={(e) => setBin(i, key, e.target.value)}
-                      />
-                    ))}
-                    {form.bins.length > 1 && (
-                      <button type="button" className="danger" onClick={() => setForm({ ...form, bins: form.bins.filter((_, n) => n !== i) })}>Remove</button>
+      {showModal && (
+        <Modal title={editId ? 'Edit Warehouse' : 'Add Warehouse'} onClose={() => setShowModal(false)}>
+          <form onSubmit={handleSubmit} noValidate>
+            {saveError && <p role="alert" className="mb-4 p-3 rounded-lg bg-red-50 text-red-800 text-sm">{saveError}</p>}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {FIELDS.map((f) => {
+                const props = {
+                  value: form[f.key],
+                  onChange: (e) => handleChange(f, e.target.value),
+                  'aria-invalid': !!errors[f.key],
+                  className: `w-full border rounded-lg px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-[#0A5C60] ${errors[f.key] ? 'border-red-500' : 'border-gray-300'}`
+                };
+                return (
+                  <label key={f.key} className="block text-sm font-medium text-gray-700">
+                    <span className="block mb-1">{f.label}</span>
+                    {f.options ? (
+                      <select {...props}>{f.options.map((o) => <option key={o} value={o}>{o || 'Select type'}</option>)}</select>
+                    ) : (
+                      <input {...props} maxLength={f.max} placeholder={f.placeholder} />
                     )}
-                  </fieldset>
-                ))}
-                <button type="button" onClick={() => setForm({ ...form, bins: [...form.bins, { ...BIN }] })}>+ Add Another Bin</button>
-              </>
-            )}
-            <div className="wh-modal-actions">
-              <button type="button" onClick={() => setForm(null)}>Cancel</button>
-              {step === 2 && <button type="button" onClick={() => setStep(1)}>Back</button>}
-              <button className="wh-btn" disabled={saving}>{step === 1 ? 'Next' : saving ? 'Saving...' : form._id ? 'Save' : 'Create Warehouse'}</button>
+                    {errors[f.key] && <span className="block mt-1 text-xs font-normal text-red-600">{errors[f.key]}</span>}
+                  </label>
+                );
+              })}
+            </div>
+            <div className="flex justify-end gap-3 pt-5">
+              <button type="button" onClick={() => setShowModal(false)} className="px-5 py-2.5 text-sm border border-gray-300 rounded-lg text-gray-600 hover:bg-gray-50">
+                Cancel
+              </button>
+              <button type="submit" disabled={saving} className={`${primaryBtn} px-5 py-2.5`}>{editId ? 'Update' : 'Save'}</button>
             </div>
           </form>
-        </Popup>
+        </Modal>
       )}
+
+      {viewRow && <ViewDetails row={viewRow} onClose={() => setViewRow(null)} />}
     </div>
   );
-}
+};
+
+export default WarehouseMaster;
