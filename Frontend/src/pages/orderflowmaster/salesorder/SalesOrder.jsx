@@ -8,7 +8,7 @@ const api = async (path = '', method = 'GET', data, params) =>
   (await axios({ url: API + path, method, data, params, headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } })).data;
 const msg = (e) => e.response?.data?.message || e.message;
 const day = (d) => (d ? String(d).slice(0, 10) : '');
-const ROW = { itemId: '', qty: 1, rate: 0, taxPercent: 0 };
+const ROW = { itemId: '', qty: 1, rate: 0, taxPercent: '' };
 const input = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:border-[#0A5C60]';
 const primary = 'bg-[#063C3F] text-white rounded-lg text-sm font-semibold px-5 py-2.5 hover:bg-[#0A5C60] disabled:opacity-50';
 const plain = 'border border-gray-300 rounded-lg text-sm px-4 py-2 text-gray-600 hover:bg-gray-50 disabled:opacity-40';
@@ -179,7 +179,7 @@ function LinkedModal({ order, onClose }) {
 export default function SalesOrder() {
   const [query, setQuery] = useState({ search: '', status: '', page: 1 });
   const [list, setList] = useState({ data: [], total: 0, totalPages: 1 });
-  const [options, setOptions] = useState({ customers: [], products: [] });
+  const [options, setOptions] = useState({ customers: [], products: [], taxes: [] });
   const [form, setForm] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -196,7 +196,7 @@ export default function SalesOrder() {
     setError('');
     try {
       setOptions(await api('/lookups'));
-      setForm(row ? { ...row, readOnly } : { date: new Date().toISOString(), items: [{ ...ROW }] });
+      setForm(row ? { ...row, readOnly } : { date: new Date().toLocaleDateString('en-CA'), items: [{ ...ROW }] });
     } catch (e) { setError(msg(e)); }
   };
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
@@ -221,6 +221,12 @@ export default function SalesOrder() {
     try { await api(`/${row._id}`, 'DELETE'); await load(); } catch (e) { setError(msg(e)); }
   };
 
+  const post = async (row) => {
+    if (!window.confirm(`Post ${row.docNo}?`)) return;
+    setError('');
+    try { await api(`/${row._id}/status`, 'PATCH', { status: 'Confirmed' }); await load(); } catch (e) { setError(msg(e)); }
+  };
+
   const saveStatus = async (e) => {
     e.preventDefault();
     setBusy(true);
@@ -235,7 +241,7 @@ export default function SalesOrder() {
 
   const showMenu = (e, row) => {
     const box = e.currentTarget.getBoundingClientRect();
-    setMenu({ row, top: Math.min(box.bottom + 4, window.innerHeight - 220), left: box.right - 170 });
+    setMenu({ row, top: Math.min(box.bottom + 4, window.innerHeight - 260), left: box.right - 170 });
   };
   const run = (action) => { const { row } = menu; setMenu(null); action(row); };
 
@@ -298,8 +304,9 @@ export default function SalesOrder() {
             <button className={item} onClick={() => run((r) => open(r, true))}>View Details</button>
             <button className={item} onClick={() => run(setLinkedOf)}>Linked Documents</button>
             <button className={item} disabled={!['Draft', 'Confirmed'].includes(menu.row.status)} onClick={() => run((r) => open(r))}>Edit</button>
+            <button className={item} disabled={menu.row.status !== 'Draft'} onClick={() => run(post)}>Post</button>
             <button className={item} disabled={!NEXT[menu.row.status].length} onClick={() => run((r) => { setError(''); setStatusBox({ row: r, status: '' }); })}>Update Status</button>
-            <button className={`${item} text-red-700`} disabled={!['Draft', 'Cancelled'].includes(menu.row.status)} onClick={() => run(remove)}>Delete</button>
+            <button className={`${item} text-red-700`} disabled={!['Draft', 'Completed', 'Cancelled'].includes(menu.row.status)} onClick={() => run(remove)}>Delete</button>
           </div>
         </>
       )}
@@ -338,7 +345,7 @@ export default function SalesOrder() {
             <fieldset>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Field label="Order date *"><input type="date" required className={input} value={day(form.date)} onChange={(e) => set({ date: e.target.value })} /></Field>
-                <Field label="Delivery date *"><input type="date" required className={input} value={day(form.deliveryDate)} onChange={(e) => set({ deliveryDate: e.target.value })} /></Field>
+                <Field label="Delivery date *"><input type="date" required min={day(form.date)} className={input} value={day(form.deliveryDate)} onChange={(e) => set({ deliveryDate: e.target.value })} /></Field>
                 <Field label="Customer *">
                   <select required className={input} value={form.partyId || ''}
                     onChange={(e) => set({ partyId: e.target.value, partyAddress: options.customers.find((c) => c._id === e.target.value)?.address })}>
@@ -360,9 +367,17 @@ export default function SalesOrder() {
                           {options.products.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
                         </select>
                       </td>
-                      {['qty', 'rate', 'taxPercent'].map((k) => (
+                      {['qty', 'rate'].map((k) => (
                         <td key={k} className="pr-2"><input type="number" required step="any" min={k === 'qty' ? 0.001 : 0} aria-label={k} className={input} value={r[k]} onChange={(e) => setItem(n, { [k]: e.target.value })} /></td>
                       ))}
+                      <td className="pr-2">
+                        <select required aria-label="Tax %" className={input} value={r.taxPercent} onChange={(e) => setItem(n, { taxPercent: e.target.value })}>
+                          <option value="">Select</option>
+                          {[...new Set([...(options.taxes || []).map((t) => t.rate), ...(r.taxPercent === '' ? [] : [Number(r.taxPercent)])])].map((rate) => (
+                            <option key={rate} value={rate}>{rate}%</option>
+                          ))}
+                        </select>
+                      </td>
                       <td><button type="button" aria-label="Remove row" onClick={() => set({ items: form.items.filter((_, i) => i !== n) })}>×</button></td>
                     </tr>
                   ))}
@@ -376,7 +391,7 @@ export default function SalesOrder() {
               <button type="button" className={plain} onClick={() => { setForm(null); setError(''); }}>Close</button>
               {form.status !== 'Confirmed' && <>
                 <button type="submit" value="Draft" disabled={busy} className={plain}>Save as draft</button>
-                <button type="submit" value="Confirmed" disabled={busy} className={primary}>Confirm order</button>
+                <button type="submit" value="Confirmed" disabled={busy} className={primary}>Post order</button>
               </>}
               {form.status === 'Confirmed' && <button type="submit" value="Confirmed" disabled={busy} className={primary}>Save changes</button>}
             </div>

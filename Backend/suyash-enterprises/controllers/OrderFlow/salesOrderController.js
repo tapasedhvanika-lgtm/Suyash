@@ -25,6 +25,8 @@ async function build(body, old) {
   if (!customer) throw fail('Select a customer');
   if (customer.status === 'Inactive' && String(old?.partyId) !== String(customer._id)) throw fail('This customer is Inactive');
   if (!body.deliveryDate) throw fail('Delivery date is required');
+  const orderDay = String(body.date || new Date().toISOString()).slice(0, 10);
+  if (String(body.deliveryDate).slice(0, 10) < orderDay) throw fail('Delivery date cannot be before order date');
   if (!body.items?.length) throw fail('Add at least one item');
 
   const oldIds = (old?.items || []).map((i) => String(i.itemId));
@@ -97,6 +99,14 @@ const blockIfLinked = async (order) => {
   }
 };
 
+// An order with any linked document, even a cancelled one, is kept for traceability
+const blockDelete = async (order) => {
+  const found = [];
+  if (await Requisition.exists({ sourceId: order._id })) found.push('a Purchase Requisition');
+  if (await SalesInvoice.exists({ salesOrder: order._id })) found.push('a Sales Invoice');
+  if (found.length) throw fail(`Cannot delete: this order has ${found.join(' and ')}.`);
+};
+
 exports.create = handle(async (req) => {
   const doc = await build(req.body);
   // Next number after the latest order, so deleting one does not cause a duplicate
@@ -129,8 +139,8 @@ exports.updateStatus = handle(async (req) => {
 
 exports.remove = handle(async (req) => {
   const order = await find(req.params.id);
-  if (!['Draft', 'Cancelled'].includes(order.status)) throw fail('Only draft or cancelled orders can be deleted');
-  await blockIfLinked(order);
+  if (!['Draft', 'Completed', 'Cancelled'].includes(order.status)) throw fail('Only draft, completed or cancelled orders can be deleted');
+  await blockDelete(order);
   await order.deleteOne();
   return {};
 });

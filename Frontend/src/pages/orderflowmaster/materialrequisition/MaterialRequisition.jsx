@@ -36,7 +36,7 @@ export default function MaterialRequisition() {
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState({ search: '', status: '', page: 1, limit: 10 });
   const [list, setList] = useState({ data: [], total: 0, totalPages: 1 });
-  const [options, setOptions] = useState({ materials: [], salesOrders: [] });
+  const [options, setOptions] = useState({ materials: [], salesOrders: [], boms: [], rawMaterials: [] });
   const [form, setForm] = useState(null);
   const [view, setView] = useState(null);
   const [menu, setMenu] = useState(null);
@@ -64,13 +64,31 @@ export default function MaterialRequisition() {
     setError('');
     try {
       setOptions(await api('/lookups'));
-      setForm(row ? { ...row } : { date: new Date().toISOString(), items: [{ itemName: '', qty: '' }] });
+      setForm(row ? { ...row } : { date: new Date().toLocaleDateString('en-CA'), items: [{ itemName: '', qty: '' }] });
     } catch (e) { setError(msg(e)); }
   };
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const setItem = (n, patch) => set({ items: form.items.map((r, i) => (i === n ? { ...r, ...patch } : r)) });
   const close = () => { setForm(null); setStatusBox(null); setError(''); };
   const available = (name) => options.materials.find((m) => m.itemName === name)?.available || 0;
+
+  const bomFor = (productId) => (options.boms || []).find((b) => b.product === productId);
+  const order = options.salesOrders.find((o) => o._id === form?.salesOrderId);
+  const noBom = order ? (order.items || []).filter((i) => !bomFor(i.itemId)).map((i) => i.itemName) : [];
+  const short = (form?.items || []).filter((r) => r.itemName && Number(r.qty) > available(r.itemName));
+
+  // Raw materials needed = BOM quantity x ordered quantity, added up across products
+  const chooseOrder = (salesOrderId) => {
+    const selected = options.salesOrders.find((o) => o._id === salesOrderId);
+    if (!selected) return set({ salesOrderId });
+    const need = {};
+    (selected.items || []).forEach((i) => (bomFor(i.itemId)?.components || []).forEach((c) => {
+      const name = (options.rawMaterials || []).find((m) => m._id === c.rawMaterial)?.name;
+      if (name) need[name] = (need[name] || 0) + c.quantity * i.qty;
+    }));
+    const items = Object.entries(need).map(([itemName, qty]) => ({ itemName, qty: Number(qty.toFixed(3)) }));
+    set({ salesOrderId, items: items.length ? items : [{ itemName: '', qty: '' }] });
+  };
 
   const send = async (action) => {
     setBusy(true);
@@ -208,18 +226,22 @@ export default function MaterialRequisition() {
               <Field label="Date *"><input type="date" required className={input} value={day(form.date)} onChange={(e) => set({ date: e.target.value })} /></Field>
               <Field label="Requested by *"><input required className={input} value={form.requestedBy || ''} onChange={(e) => set({ requestedBy: e.target.value })} /></Field>
               <Field label="Sales order">
-                <select className={input} value={form.salesOrderId || ''} onChange={(e) => set({ salesOrderId: e.target.value })}>
+                <select className={input} value={form.salesOrderId || ''} onChange={(e) => chooseOrder(e.target.value)}>
                   <option value="">None</option>
                   {options.salesOrders.map((o) => <option key={o._id} value={o._id}>{o.docNo}</option>)}
                 </select>
               </Field>
             </div>
 
+            {noBom.length > 0 && <p className="mt-2 text-sm text-amber-700">No active BOM for: {noBom.join(', ')}. Add its materials yourself.</p>}
+            {short.length > 0 && <p className="mt-2 text-sm text-amber-700">Not enough stock: {short.map((r) => `${r.itemName} (need ${r.qty}, available ${available(r.itemName)})`).join(', ')}</p>}
+
             <div className="flex gap-3 text-sm text-gray-500 mt-5 mb-1"><span className="flex-1">Raw material</span><span className="w-24">Available</span><span className="w-28">Required qty</span><span className="w-5" /></div>
             {form.items.map((r, n) => (
               <div key={n} className="flex gap-3 items-center mb-2 text-sm">
                 <select required aria-label="Raw material" className={`${input} flex-1`} value={r.itemName} onChange={(e) => setItem(n, { itemName: e.target.value })}>
                   <option value="">Select</option>
+                  {r.itemName && !options.materials.some((m) => m.itemName === r.itemName) && <option value={r.itemName}>{r.itemName}</option>}
                   {options.materials.map((m) => (
                     <option key={m.itemName} value={m.itemName} disabled={form.items.some((x, i) => i !== n && x.itemName === m.itemName)}>{m.itemName}</option>
                   ))}

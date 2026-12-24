@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Requisition = require('../../models/OrderFlow/PurchaseRequisition');
 const SalesOrder = require('../../models/OrderFlow/SalesOrder');
 const RawMaterial = require('../../models/OrderFlow/RawMaterial');
@@ -21,15 +22,21 @@ const find = async (id) => {
   return doc;
 };
 
-async function build(body) {
+// old = the requisition being edited. Materials it already uses stay allowed
+async function build(body, old) {
   const order = body.sourceId && await SalesOrder.findById(body.sourceId).lean();
   if (!order || !OPEN_ORDERS.includes(order.status)) throw fail('Select a confirmed sales order');
   if (!body.requiredDate) throw fail('Required date is required');
   if (!body.items?.length) throw fail('Add at least one material');
+  const prDay = String(body.date || new Date().toISOString()).slice(0, 10);
+  if (String(body.requiredDate).slice(0, 10) < prDay) throw fail('Required date cannot be before requisition date');
+  if (new Set(body.items.map((i) => String(i.itemId))).size !== body.items.length) throw fail('The same material is added twice');
+  const oldIds = (old?.items || []).map((i) => String(i.itemId));
 
   const items = await Promise.all(body.items.map(async (i) => {
     const material = i.itemId && await RawMaterial.findById(i.itemId).lean();
     if (!material || !(Number(i.qty) > 0)) throw fail('Each row needs a material and a quantity above 0');
+    if (material.status === 'Inactive' && !oldIds.includes(String(material._id))) throw fail(`${material.name} is Inactive`);
     return { itemId: material._id, itemName: material.name, qty: Number(i.qty) };
   }));
 
@@ -50,11 +57,15 @@ const blockIfOrdered = async (doc) => {
 };
 
 exports.lookups = handle(async () => {
-  const [orders, materials] = await Promise.all([
+  // Registered by the BOM master
+  const Bom = mongoose.model('OrderFlowBom');
+  const [orders, materials, boms] = await Promise.all([
     SalesOrder.find({ status: { $in: OPEN_ORDERS } }).sort({ createdAt: -1 }).lean(),
     RawMaterial.find().lean(),
+    // Newest first, so the first BOM found for a product is the one in force
+    Bom.find({ status: 'Active', effectiveDate: { $lte: new Date() } }).sort({ effectiveDate: -1, createdAt: -1 }).lean(),
   ]);
-  return { orders, materials };
+  return { orders, materials, boms };
 });
 
 exports.list = handle(async (req) => {
@@ -83,7 +94,7 @@ exports.create = handle(async (req) => {
 exports.update = handle(async (req) => {
   const doc = await find(req.params.id);
   if (doc.status !== 'Draft') throw fail('Only draft requisitions can be edited');
-  doc.set(await build(req.body));
+  doc.set(await build(req.body, doc));
   return { data: await doc.save() };
 });
 

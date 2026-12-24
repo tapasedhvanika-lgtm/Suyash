@@ -34,7 +34,7 @@ const Dialog = ({ title, wide, children }) => createPortal(
 export default function PurchaseOrder() {
   const [query, setQuery] = useState({ search: '', status: '', page: 1 });
   const [list, setList] = useState({ data: [], total: 0, totalPages: 1 });
-  const [options, setOptions] = useState({ requisitions: [], suppliers: [] });
+  const [options, setOptions] = useState({ requisitions: [], suppliers: [], taxes: [], units: {} });
   const [form, setForm] = useState(null);
   const [view, setView] = useState(null);
   const [menu, setMenu] = useState(null);
@@ -51,7 +51,7 @@ export default function PurchaseOrder() {
     setError('');
     try {
       setOptions(await api('/lookups'));
-      setForm(row ? { ...row } : { date: new Date().toISOString(), items: [] });
+      setForm(row ? { ...row } : { date: new Date().toLocaleDateString('en-CA'), items: [] });
     } catch (e) { setError(msg(e)); }
   };
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
@@ -83,12 +83,16 @@ export default function PurchaseOrder() {
   const pick = (action) => { const { row } = menu; setMenu(null); setError(''); action(row); };
   const remove = (row) => { if (window.confirm(`Delete ${row.docNo}?`)) send(() => api(`/${row._id}`, 'DELETE')); };
 
+  const post = (row) => {
+    if (window.confirm(`Post ${row.docNo}? It cannot be edited after posting.`)) send(() => api(`/${row._id}/status`, 'PATCH', { status: 'Confirmed' }));
+  };
+
   const supplier = options.suppliers.find((s) => s._id === form?.supplierId);
   const total = (form?.items || []).reduce((t, r) => t + r.qty * r.rate * (1 + r.taxPercent / 100), 0);
   // Selecting a requisition copies its remaining materials
   const pickRequisition = (id) => {
     const found = options.requisitions.find((r) => r._id === id);
-    set({ sourceId: id, items: (found?.items || []).map((i) => ({ ...i, rate: 0, taxPercent: 0 })) });
+    set({ sourceId: id, items: (found?.items || []).map((i) => ({ ...i, rate: '', taxPercent: '' })) });
   };
   const alert = error && <p role="alert" className="mb-4 p-3 rounded-lg bg-red-50 text-red-800 text-sm">{error}</p>;
 
@@ -130,7 +134,7 @@ export default function PurchaseOrder() {
                   <button aria-label={`Actions for ${r.docNo}`} className="px-3 text-xl font-bold text-gray-600 rounded-md hover:bg-gray-100"
                     onClick={(e) => {
                       const box = e.currentTarget.getBoundingClientRect();
-                      setMenu({ row: r, top: Math.min(box.bottom + 4, window.innerHeight - 180), left: box.right - 170 });
+                      setMenu({ row: r, top: Math.min(box.bottom + 4, window.innerHeight - 220), left: box.right - 170 });
                     }}>⋮</button>
                 </td>
               </tr>
@@ -152,6 +156,7 @@ export default function PurchaseOrder() {
           <div className="fixed z-[1501] w-[170px] p-1.5 bg-white border border-gray-200 rounded-xl shadow-lg" style={{ top: menu.top, left: menu.left }}>
             <button className={item} onClick={() => pick(setView)}>View Details</button>
             <button className={item} disabled={menu.row.status !== 'Draft'} onClick={() => pick(open)}>Edit</button>
+            <button className={item} disabled={menu.row.status !== 'Draft'} onClick={() => pick(post)}>Post</button>
             <button className={item} disabled={!NEXT[menu.row.status].length} onClick={() => pick((row) => setStatusBox({ row, status: '' }))}>Update Status</button>
             <button className={`${item} text-red-700`} disabled={menu.row.status === 'Confirmed'} onClick={() => pick(remove)}>Delete</button>
           </div>
@@ -200,29 +205,37 @@ export default function PurchaseOrder() {
             {alert}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Field label="Date *"><input type="date" required className={input} value={day(form.date)} onChange={(e) => set({ date: e.target.value })} /></Field>
-              <Field label="Delivery date *"><input type="date" required className={input} value={day(form.deliveryDate)} onChange={(e) => set({ deliveryDate: e.target.value })} /></Field>
+              <Field label="Delivery date *"><input type="date" required min={day(form.date)} className={input} value={day(form.deliveryDate)} onChange={(e) => set({ deliveryDate: e.target.value })} /></Field>
               <Field label="Requisition *">
                 <select required className={input} value={form.sourceId || ''} onChange={(e) => pickRequisition(e.target.value)}>
                   <option value="">Select</option>
                   {options.requisitions.map((r) => <option key={r._id} value={r._id}>{r.docNo} - {r.sourceNo}</option>)}
                 </select>
               </Field>
+              <Field label="Sales order"><input readOnly className={input} value={options.requisitions.find((r) => r._id === form.sourceId)?.sourceNo || form.salesOrderNo || ''} /></Field>
               <Field label="Supplier *">
                 <select required className={input} value={form.supplierId || ''} onChange={(e) => set({ supplierId: e.target.value })}>
                   <option value="">Select</option>
                   {options.suppliers.map((x) => <option key={x._id} value={x._id}>{x.name}</option>)}
                 </select>
               </Field>
-              <div className="md:col-span-2"><Field label="Supplier address"><input readOnly className={input} value={supplier?.address || ''} /></Field></div>
+              <Field label="Supplier address"><input readOnly className={input} value={supplier?.address || ''} /></Field>
             </div>
 
-            <div className="flex gap-3 text-sm text-gray-500 mt-5 mb-1"><span className="flex-1">Raw material</span><span className="w-24">Quantity</span><span className="w-24">Rate</span><span className="w-20">Tax %</span><span className="w-5" /></div>
+            <div className="flex gap-3 text-sm text-gray-500 mt-5 mb-1"><span className="flex-1">Raw material</span><span className="w-24">Quantity</span><span className="w-24">Rate</span><span className="w-12">Unit</span><span className="w-24">Tax %</span><span className="w-5" /></div>
             {form.items.map((r, n) => (
               <div key={n} className="flex gap-3 items-center mb-2">
                 <span className="flex-1 text-sm">{r.itemName}</span>
-                {[['qty', 'w-24', 0.001], ['rate', 'w-24', 0], ['taxPercent', 'w-20', 0]].map(([key, width, min]) => (
+                {[['qty', 'w-24', 0.001], ['rate', 'w-24', 0]].map(([key, width, min]) => (
                   <input key={key} type="number" required min={min} step="any" aria-label={key} className={`${input} !${width}`} value={r[key]} onChange={(e) => setItem(n, { [key]: e.target.value })} />
                 ))}
+                <span className="w-12 text-sm text-gray-500">{options.units?.[r.itemId] || '-'}</span>
+                <select required aria-label="Tax %" className={`${input} !w-24`} value={r.taxPercent} onChange={(e) => setItem(n, { taxPercent: e.target.value })}>
+                  <option value="">Select</option>
+                  {[...new Set([...(options.taxes || []).map((t) => t.rate), ...(r.taxPercent === '' ? [] : [Number(r.taxPercent)])])].map((rate) => (
+                    <option key={rate} value={rate}>{rate}%</option>
+                  ))}
+                </select>
                 <button type="button" aria-label="Remove row" className="w-5" onClick={() => set({ items: form.items.filter((_, i) => i !== n) })}>×</button>
               </div>
             ))}
@@ -232,7 +245,7 @@ export default function PurchaseOrder() {
             <div className="flex justify-end gap-3 mt-5">
               <button type="button" className={plain} onClick={close}>Close</button>
               <button type="submit" value="Draft" disabled={busy} className={plain}>Save as draft</button>
-              <button type="submit" value="Confirmed" disabled={busy} className={primary}>Confirm</button>
+              <button type="submit" value="Confirmed" disabled={busy} className={primary}>Post</button>
             </div>
           </form>
         </Dialog>

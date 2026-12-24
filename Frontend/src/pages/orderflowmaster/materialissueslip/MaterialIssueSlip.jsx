@@ -32,6 +32,79 @@ const Dialog = ({ title, wide, children }) => createPortal(
   document.body
 );
 
+// ---------- Print (A4) ----------
+const esc = (v) =>
+  String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+function printIssueSlip(slip) {
+  const rows = (slip.items || [])
+    .map(
+      (it, i) => `<tr>
+        <td>${i + 1}</td>
+        <td>${esc(it.itemName)}</td>
+        <td class="num">${esc(it.qty)}</td>
+      </tr>`
+    )
+    .join("");
+
+  const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>${esc(slip.docNo)}</title>
+<style>
+  @page { size: A4; margin: 14mm; }
+  body { font-family: Arial, sans-serif; font-size: 12px; color: #000; margin: 0; }
+  h1 { font-size: 20px; margin: 0; text-align: center; }
+  h2 { font-size: 14px; margin: 4px 0 14px; text-align: center;
+       border-bottom: 2px solid #000; padding-bottom: 8px; }
+  .info { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; margin-bottom: 14px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border: 1px solid #000; padding: 6px; text-align: left; }
+  .num { text-align: right; }
+  tr { break-inside: avoid; }
+  .sign { display: flex; justify-content: space-between; margin-top: 70px; break-inside: avoid; }
+  .sign div { width: 28%; border-top: 1px solid #000; text-align: center; padding-top: 4px; }
+</style>
+</head>
+<body>
+  <h1>Suyash Enterprises</h1>
+  <h2>Material Issue Slip</h2>
+  <div class="info">
+    <div><b>Slip No:</b> ${esc(slip.docNo)}</div>
+    <div><b>Date:</b> ${esc(String(slip.date ?? "").slice(0, 10))}</div>
+    <div><b>Requisition:</b> ${esc(slip.sourceNo)}</div>
+    <div><b>Sales Order:</b> ${esc(slip.salesOrderNo || "-")}</div>
+    <div><b>Issued To:</b> ${esc(slip.issuedTo)}</div>
+    <div><b>Status:</b> ${esc(slip.status)}</div>
+  </div>
+  <table>
+    <thead>
+      <tr><th>Sr</th><th>Raw Material</th><th class="num">Issued Qty</th></tr>
+    </thead>
+    <tbody>${rows}</tbody>
+  </table>
+  ${slip.remarks ? `<p><b>Remarks:</b> ${esc(slip.remarks)}</p>` : ""}
+  <div class="sign">
+    <div>Issued By</div><div>Received By</div><div>Authorised By</div>
+  </div>
+</body>
+</html>`;
+
+  // Hidden iframe: avoids popup blockers and your app's CSS
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "position:fixed;width:0;height:0;border:0;";
+  frame.onload = () => {
+    const win = frame.contentWindow;
+    win.onafterprint = () => frame.remove();
+    win.focus();
+    win.print();
+  };
+  frame.srcdoc = html;
+  document.body.appendChild(frame);
+}
+
+// ---------- Page ----------
 export default function MaterialIssueSlip() {
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState({ search: '', status: '', page: 1, limit: 10 });
@@ -141,7 +214,7 @@ export default function MaterialIssueSlip() {
                   <button aria-label={`Actions for ${r.docNo}`} className="px-3 text-xl font-bold text-gray-600 rounded-md hover:bg-gray-100"
                     onClick={(e) => {
                       const box = e.currentTarget.getBoundingClientRect();
-                      setMenu({ row: r, top: Math.min(box.bottom + 4, window.innerHeight - 180), left: box.right - 170 });
+                      setMenu({ row: r, top: Math.min(box.bottom + 4, window.innerHeight - 220), left: box.right - 170 });
                     }}>⋮</button>
                 </td>
               </tr>
@@ -167,6 +240,7 @@ export default function MaterialIssueSlip() {
           <div className="fixed inset-0 z-[1500]" onClick={() => setMenu(null)} onWheel={() => setMenu(null)} />
           <div className="fixed z-[1501] w-[170px] p-1.5 bg-white border border-gray-200 rounded-xl shadow-lg" style={{ top: menu.top, left: menu.left }}>
             <button className={item} onClick={() => pick(setView)}>View Details</button>
+            <button className={item} onClick={() => pick(printIssueSlip)}>Print</button>
             <button className={item} disabled={menu.row.status !== 'Draft'} onClick={() => pick(open)}>Edit</button>
             <button className={item} disabled={!NEXT[menu.row.status]} onClick={() => pick((row) => setStatusBox({ row, status: '' }))}>Update Status</button>
             <button className={`${item} text-red-700`} disabled={menu.row.status === 'Confirmed'} onClick={() => pick(remove)}>Delete</button>
@@ -186,7 +260,10 @@ export default function MaterialIssueSlip() {
           {view.items.map((i) => (
             <div key={i.itemName} className="flex justify-between py-2 border-b border-gray-100 text-sm"><span>{i.itemName}</span><span>{i.qty}</span></div>
           ))}
-          <div className="flex justify-end mt-5"><button className={plain} onClick={() => setView(null)}>Close</button></div>
+          <div className="flex justify-end gap-3 mt-5">
+            <button className={plain} onClick={() => setView(null)}>Close</button>
+            <button className={primary} onClick={() => printIssueSlip(view)}>Print</button>
+          </div>
         </Dialog>
       )}
 

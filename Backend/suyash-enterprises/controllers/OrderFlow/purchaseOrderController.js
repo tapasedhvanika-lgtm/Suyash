@@ -3,6 +3,7 @@ const Requisition = require('../../models/OrderFlow/PurchaseRequisition');
 const Supplier = require('../../models/OrderFlow/Supplier');
 const Receipt = require('../../models/OrderFlow/RMReceipt');
 const TaxConfig = require('../../models/OrderFlow/TaxConfig');
+const RawMaterial = require('../../models/OrderFlow/RawMaterial');
 const { checkTaxRates } = require('./masterController');
 
 const NEXT = { Draft: ['Confirmed', 'Cancelled'], Confirmed: ['Cancelled'], Cancelled: [] };
@@ -48,7 +49,10 @@ async function build(body, old) {
   const supplier = body.supplierId && await Supplier.findById(body.supplierId).lean();
   if (!supplier) throw fail('Select a supplier');
   if (supplier.status === 'Inactive' && String(old?.supplierId) !== String(supplier._id)) throw fail('This supplier is Inactive');
+  if (supplier.type === 'Job Worker' && String(old?.supplierId) !== String(supplier._id)) throw fail('Select a supplier, not a job worker');
   if (!body.deliveryDate) throw fail('Delivery date is required');
+  const poDay = String(body.date || new Date().toISOString()).slice(0, 10);
+  if (String(body.deliveryDate).slice(0, 10) < poDay) throw fail('Delivery date cannot be before PO date');
   if (!body.items?.length) throw fail('Add at least one material');
 
   const raw = body.items.map((i) => ({
@@ -82,10 +86,11 @@ const blockIfReceived = async (doc) => {
 };
 
 exports.lookups = handle(async () => {
-  const [all, suppliers, taxes] = await Promise.all([
+  const [all, suppliers, taxes, materials] = await Promise.all([
     Requisition.find({ status: 'Confirmed' }).sort({ createdAt: -1 }).lean(),
-    Supplier.find({ status: { $ne: 'Inactive' } }).lean(),
+    Supplier.find({ status: { $ne: 'Inactive' }, type: { $ne: 'Job Worker' } }).lean(),
     TaxConfig.find({ status: 'Active' }).sort({ rate: 1 }).lean(),
+    RawMaterial.find().select('uom').lean(),
   ]);
   const requisitions = await Promise.all(all.map(async (r) => {
     const used = await ordered(r._id);
@@ -98,7 +103,8 @@ exports.lookups = handle(async () => {
       .filter((i) => i.qty > 1e-9);
     return { ...r, items };
   }));
-  return { requisitions: requisitions.filter((r) => r.items.length), suppliers, taxes };
+  const units = Object.fromEntries(materials.map((m) => [m._id, m.uom]));
+  return { requisitions: requisitions.filter((r) => r.items.length), suppliers, taxes, units };
 });
 
 exports.list = handle(async (req) => {
@@ -144,7 +150,8 @@ exports.updateStatus = handle(async (req) => {
 exports.remove = handle(async (req) => {
   const doc = await find(req.params.id);
   if (doc.status === 'Confirmed') throw fail('Cancel the purchase order before deleting it');
-  await blockIfReceived(doc);
+  // Any linked receipt, even a cancelled one, keeps the purchase order for traceability
+  if (await Receipt.exists({ sourceId: doc._id })) throw fail('Cannot delete: this purchase order has a Raw Material Receipt.');
   await doc.deleteOne();
   return {};
 });

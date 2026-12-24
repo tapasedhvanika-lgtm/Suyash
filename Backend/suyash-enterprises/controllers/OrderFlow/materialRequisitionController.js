@@ -1,3 +1,5 @@
+const mongoose = require('mongoose');
+const RawMaterial = require('../../models/OrderFlow/RawMaterial');
 const MaterialRequisition = require('../../models/OrderFlow/MaterialRequisition');
 const RMReceipt = require('../../models/OrderFlow/RMReceipt');
 const MaterialIssue = require('../../models/OrderFlow/MaterialIssue');
@@ -67,11 +69,16 @@ const nextNo = async () => {
 const findDoc = async (id) => (await MaterialRequisition.findById(id)) || fail('Requisition not found');
 
 exports.lookups = wrap(async (req, res) => {
-  const [materials, salesOrders] = await Promise.all([
+  // Registered by the BOM master
+  const Bom = mongoose.model('OrderFlowBom');
+  const [materials, salesOrders, boms, rawMaterials] = await Promise.all([
     stockList(),
-    SalesOrder.find({ status: 'Confirmed' }).select('docNo').sort({ createdAt: -1 }).lean()
+    SalesOrder.find({ status: 'Confirmed' }).select('docNo items').sort({ createdAt: -1 }).lean(),
+    // Newest first, so the first BOM found for a product is the one in force
+    Bom.find({ status: 'Active', effectiveDate: { $lte: new Date() } }).sort({ effectiveDate: -1, createdAt: -1 }).lean(),
+    RawMaterial.find().select('name').lean()
   ]);
-  res.json({ success: true, materials, salesOrders });
+  res.json({ success: true, materials, salesOrders, boms, rawMaterials });
 });
 
 // Server-side search, filter and pagination

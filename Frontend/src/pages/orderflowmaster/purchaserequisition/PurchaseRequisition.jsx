@@ -35,7 +35,7 @@ const Dialog = ({ title, wide, children }) => createPortal(
 export default function PurchaseRequisition() {
   const [query, setQuery] = useState({ search: '', status: '', page: 1 });
   const [list, setList] = useState({ data: [], total: 0, totalPages: 1 });
-  const [options, setOptions] = useState({ orders: [], materials: [] });
+  const [options, setOptions] = useState({ orders: [], materials: [], boms: [] });
   const [form, setForm] = useState(null);
   const [view, setView] = useState(null);
   const [menu, setMenu] = useState(null);
@@ -52,7 +52,7 @@ export default function PurchaseRequisition() {
     setError('');
     try {
       setOptions(await api('/lookups'));
-      setForm(row ? { ...row } : { date: new Date().toISOString(), items: [{ ...ROW }] });
+      setForm(row ? { ...row } : { date: new Date().toLocaleDateString('en-CA'), items: [{ ...ROW }] });
     } catch (e) { setError(msg(e)); }
   };
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
@@ -85,6 +85,27 @@ export default function PurchaseRequisition() {
   const remove = (row) => { if (window.confirm(`Delete ${row.docNo}?`)) send(() => api(`/${row._id}`, 'DELETE')); };
 
   const order = options.orders.find((o) => o._id === form?.sourceId);
+  const material = (id) => options.materials.find((m) => m._id === id);
+  const bomFor = (productId) => (options.boms || []).find((b) => b.product === productId);
+  const noBom = order ? order.items.filter((i) => !bomFor(i.itemId)).map((i) => i.itemName) : [];
+
+  // Raw materials needed = BOM quantity x ordered quantity, added up across products
+  const chooseOrder = (sourceId) => {
+    const selected = options.orders.find((o) => o._id === sourceId);
+    const need = {};
+    (selected?.items || []).forEach((i) => (bomFor(i.itemId)?.components || []).forEach((c) => {
+      const m = material(c.rawMaterial);
+      if (m && m.status !== 'Inactive') need[c.rawMaterial] = (need[c.rawMaterial] || 0) + c.quantity * i.qty;
+    }));
+    const items = Object.entries(need).map(([itemId, qty]) => ({ itemId, qty: Number(qty.toFixed(3)) }));
+    set({ sourceId, items: items.length ? items : [{ ...ROW }] });
+  };
+  const skipped = order ? [...new Set(order.items.flatMap((i) => bomFor(i.itemId)?.components || [])
+    .map((c) => material(c.rawMaterial))
+    .filter((m) => m?.status === 'Inactive').map((m) => m.name))] : [];
+  const unitMismatch = order ? [...new Set(order.items.flatMap((i) => bomFor(i.itemId)?.components || [])
+    .filter((c) => material(c.rawMaterial) && material(c.rawMaterial).uom !== c.uom)
+    .map((c) => material(c.rawMaterial).name))] : [];
   const alert = error && <p role="alert" className="mb-4 p-3 rounded-lg bg-red-50 text-red-800 text-sm">{error}</p>;
 
   return (
@@ -194,9 +215,9 @@ export default function PurchaseRequisition() {
             {alert}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Field label="Date *"><input type="date" required className={input} value={day(form.date)} onChange={(e) => set({ date: e.target.value })} /></Field>
-              <Field label="Required date *"><input type="date" required className={input} value={day(form.requiredDate)} onChange={(e) => set({ requiredDate: e.target.value })} /></Field>
+              <Field label="Required date *"><input type="date" required min={day(form.date)} className={input} value={day(form.requiredDate)} onChange={(e) => set({ requiredDate: e.target.value })} /></Field>
               <Field label="Sales order *">
-                <select required className={input} value={form.sourceId || ''} onChange={(e) => set({ sourceId: e.target.value })}>
+                <select required className={input} value={form.sourceId || ''} onChange={(e) => chooseOrder(e.target.value)}>
                   <option value="">Select</option>
                   {options.orders.map((o) => <option key={o._id} value={o._id}>{o.docNo} - {o.partyName}</option>)}
                 </select>
@@ -205,14 +226,19 @@ export default function PurchaseRequisition() {
             </div>
             {order && <p className="mt-3 text-sm text-gray-600">Ordered products: {order.items.map((i) => `${i.itemName} (${i.qty})`).join(', ')}</p>}
 
-            <div className="flex gap-3 text-sm text-gray-500 mt-5 mb-1"><span className="flex-1">Raw material</span><span className="w-32">Quantity</span><span className="w-5" /></div>
+            {noBom.length > 0 && <p className="mt-2 text-sm text-amber-700">No active BOM for: {noBom.join(', ')}. Add its materials yourself.</p>}
+            {skipped.length > 0 && <p className="mt-2 text-sm text-amber-700">Inactive materials left out: {skipped.join(', ')}</p>}
+            {unitMismatch.length > 0 && <p className="mt-2 text-sm text-amber-700">BOM unit differs from material unit, check quantity: {unitMismatch.join(', ')}</p>}
+
+            <div className="flex gap-3 text-sm text-gray-500 mt-5 mb-1"><span className="flex-1">Raw material</span><span className="w-32">Quantity</span><span className="w-16">Unit</span><span className="w-5" /></div>
             {form.items.map((r, n) => (
               <div key={n} className="flex gap-3 items-center mb-2">
                 <select required aria-label="Raw material" className={`${input} flex-1`} value={r.itemId} onChange={(e) => setItem(n, { itemId: e.target.value })}>
                   <option value="">Select</option>
-                  {options.materials.map((m) => <option key={m._id} value={m._id}>{m.name}</option>)}
+                  {options.materials.filter((m) => m.status !== 'Inactive' || m._id === r.itemId).map((m) => <option key={m._id} value={m._id}>{m.name}</option>)}
                 </select>
                 <input type="number" required min="0.001" step="any" aria-label="Quantity" className={`${input} !w-32`} value={r.qty} onChange={(e) => setItem(n, { qty: e.target.value })} />
+                <span className="w-16 text-sm text-gray-500">{material(r.itemId)?.uom || '-'}</span>
                 <button type="button" aria-label="Remove row" className="w-5" onClick={() => set({ items: form.items.filter((_, i) => i !== n) })}>×</button>
               </div>
             ))}
