@@ -5,12 +5,10 @@ const Requisition = require('../../models/OrderFlow/PurchaseRequisition');
 const PurchaseOrder = require('../../models/OrderFlow/PurchaseOrder');
 const Receipt = require('../../models/OrderFlow/RMReceipt');
 const SalesInvoice = require('../../models/OrderFlow/SalesInvoice');
-const MaterialRequisition = require('../../models/OrderFlow/MaterialRequisition');
-const MaterialIssue = require('../../models/OrderFlow/MaterialIssue');
-const Goods = require('../../models/OrderFlow/Goods');
-const JobWorkOut = require('../../models/OrderFlow/JobWorkOut');
-const MaterialIn = require('../../models/OrderFlow/MaterialIn');
-const ConvertToFG = require('../../models/OrderFlow/ConvertToFG');
+const TaxConfig = require('../../models/OrderFlow/TaxConfig');
+const { checkTaxRates } = require('./masterController');
+
+const ACTIVE = { status: { $ne: 'Inactive' } };
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const handle = (fn) => async (req, res) => {
@@ -21,17 +19,22 @@ const handle = (fn) => async (req, res) => {
   }
 };
 
-async function build(body) {
+// old = the order being edited. What it already uses stays allowed
+async function build(body, old) {
   const customer = body.partyId && await Customer.findById(body.partyId).lean();
   if (!customer) throw fail('Select a customer');
+  if (customer.status === 'Inactive' && String(old?.partyId) !== String(customer._id)) throw fail('This customer is Inactive');
   if (!body.deliveryDate) throw fail('Delivery date is required');
   if (!body.items?.length) throw fail('Add at least one item');
 
+  const oldIds = (old?.items || []).map((i) => String(i.itemId));
   const items = await Promise.all(body.items.map(async (i) => {
     const product = i.itemId && await Product.findById(i.itemId).lean();
     if (!product || !(Number(i.qty) > 0)) throw fail('Each row needs a product and a quantity above 0');
+    if (product.status === 'Inactive' && !oldIds.includes(String(product._id))) throw fail(`${product.name} is Inactive`);
     return { itemId: product._id, itemName: product.name, qty: Number(i.qty), rate: Number(i.rate) || 0, taxPercent: Number(i.taxPercent) || 0 };
   }));
+  await checkTaxRates(items.map((i) => i.taxPercent), (old?.items || []).map((i) => i.taxPercent));
 
   return {
     date: body.date || Date.now(),
@@ -47,8 +50,12 @@ async function build(body) {
 }
 
 exports.lookups = handle(async () => {
-  const [customers, products] = await Promise.all([Customer.find().lean(), Product.find().lean()]);
-  return { customers, products };
+  const [customers, products, taxes] = await Promise.all([
+    Customer.find(ACTIVE).lean(),
+    Product.find(ACTIVE).lean(),
+    TaxConfig.find({ status: 'Active' }).sort({ rate: 1 }).lean(),
+  ]);
+  return { customers, products, taxes };
 });
 
 exports.list = handle(async (req) => {
@@ -103,7 +110,7 @@ exports.create = handle(async (req) => {
 exports.update = handle(async (req) => {
   const order = await find(req.params.id);
   if (!['Draft', 'Confirmed'].includes(order.status)) throw fail(`A ${order.status} order cannot be edited`);
-  const doc = await build(req.body);
+  const doc = await build(req.body, order);
   if (order.status === 'Confirmed') doc.status = 'Confirmed';
   else if (doc.status !== order.status) order.statusHistory.push({ status: doc.status });
   order.set(doc);
@@ -128,46 +135,21 @@ exports.remove = handle(async (req) => {
   return {};
 });
 
-// Order se bane saare documents
+// All documents made from the order
 exports.linked = handle(async (req) => {
   const order = await find(req.params.id);
-  const get = (Model, filter) => Model.find(filter).sort({ createdAt: 1 }).lean();
-  const ids = (docs) => docs.map((d) => d._id);
-
-  const requisitions = await get(Requisition, { sourceId: order._id });
-  const purchaseOrders = await get(PurchaseOrder, { sourceId: { $in: ids(requisitions) } });
-  const receipts = await get(Receipt, { sourceId: { $in: ids(purchaseOrders) } });
-
-  const materialReqs = await get(MaterialRequisition, { salesOrderNo: order.docNo });
-  const issues = await get(MaterialIssue, { sourceId: { $in: ids(materialReqs) } });
-  const goods = await get(Goods, { materialIssue: { $in: ids(issues) } });
-  const challans = await get(JobWorkOut, { 'items.goods': { $in: ids(goods) } });
-  const inwards = await get(MaterialIn, { jobWorkOut: { $in: ids(challans) } });
-  const conversions = await get(ConvertToFG, { goods: { $in: ids(goods) } });
-  const invoices = await get(SalesInvoice, { salesOrder: order._id });
-
-  const byId = (docs, field) => Object.fromEntries(docs.map((d) => [String(d._id), d[field]]));
-  const issueNo = byId(issues, 'docNo');
-  const goodsNo = byId(goods, 'goodsNo');
-  const challanNo = byId(challans, 'challanNo');
-  const inwardNo = byId(inwards, 'inwardNo');
-
-  const rows = (type, docs, number = (d) => d.docNo, source = (d) => d.sourceNo) =>
-    docs.map((d) => ({ type, docNo: number(d), sourceNo: source(d), date: d.date, status: d.status }));
-
+  const get = (Model, ids) => Model.find({ sourceId: { $in: ids } }).sort({ createdAt: 1 }).lean();
+  const requisitions = await get(Requisition, [order._id]);
+  const purchaseOrders = await get(PurchaseOrder, requisitions.map((d) => d._id));
+  const receipts = await get(Receipt, purchaseOrders.map((d) => d._id));
+  const invoices = await SalesInvoice.find({ salesOrder: order._id }).sort({ createdAt: 1 }).lean();
+  const rows = (type, docs) => docs.map((d) => ({ type, docNo: d.docNo, sourceNo: d.sourceNo, date: d.date, status: d.status }));
   return {
     data: [
       ...rows('Purchase Requisition', requisitions),
       ...rows('Purchase Order', purchaseOrders),
       ...rows('Raw Material Receipt', receipts),
-      ...rows('Material Requisition', materialReqs, (d) => d.docNo, () => order.docNo),
-      ...rows('Material Issue Slip', issues),
-      ...rows('Goods', goods, (d) => d.goodsNo, (d) => issueNo[String(d.materialIssue)]),
-      ...rows('Job Work Out', challans, (d) => d.challanNo,
-        (d) => d.items.map((i) => goodsNo[String(i.goods)]).filter(Boolean).join(', ')),
-      ...rows('Material In', inwards, (d) => d.inwardNo, (d) => challanNo[String(d.jobWorkOut)]),
-      ...rows('Convert to FG', conversions, (d) => d.conversionNo, (d) => inwardNo[String(d.materialIn)]),
-      ...rows('Sales Invoice', invoices, (d) => d.invoiceNo, () => order.docNo),
+      ...rows('Sales Invoice', invoices.map((d) => ({ ...d, docNo: d.invoiceNo, sourceNo: order.docNo }))),
     ],
   };
 });

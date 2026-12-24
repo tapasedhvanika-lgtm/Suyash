@@ -1,11 +1,7 @@
-const mongoose = require('mongoose');
 const SalesInvoice = require('../../models/OrderFlow/SalesInvoice');
 const SalesOrder = require('../../models/OrderFlow/SalesOrder');
+const InvoiceSeries = require('../../models/OrderFlow/InvoiceSeries');
 const { fgStock } = require('./stockController');
-
-const Counter =
-  mongoose.models.InvoiceCounter ||
-  mongoose.model('InvoiceCounter', new mongoose.Schema({ _id: String, seq: Number }));
 
 const INVOICEABLE = ['Confirmed', 'In Progress', 'Completed'];
 
@@ -18,7 +14,7 @@ const wrap = (fn) => (req, res) =>
 const clean = (n) => Number(n || 0);
 const idOf = (v) => (v?._id ? String(v._id) : String(v || ''));
 
-// Pehle se invoiced quantity (Cancelled ignore)
+// Quantity already invoiced (Cancelled is ignored)
 async function invoicedByOrder(salesOrderId, excludeId) {
   const filter = { salesOrder: salesOrderId, status: { $ne: 'Cancelled' } };
   if (excludeId) filter._id = { $ne: excludeId };
@@ -33,26 +29,20 @@ async function invoicedByOrder(salesOrderId, excludeId) {
   return map;
 }
 
-// Same product do lines mein ho to quantity jod do
+// Add up the quantity when one product is on two lines
 function soItems(so) {
   const lines = {};
   for (const it of so.items || []) {
     const id = idOf(it.itemId);
     if (lines[id]) lines[id].ordered += clean(it.qty);
     else {
-      lines[id] = {
-        item: id,
-        name: it.itemName,
-        ordered: clean(it.qty),
-        rate: clean(it.rate),
-        tax: clean(it.taxPercent)
-      };
+      lines[id] = { item: id, name: it.itemName, ordered: clean(it.qty), rate: clean(it.rate), tax: clean(it.taxPercent) };
     }
   }
   return Object.values(lines);
 }
 
-// Frontend jis format mein data padhta hai
+// The shape the frontend reads
 const shapeOrder = (so, invoiced = {}) => ({
   _id: so._id,
   orderNo: so.docNo,
@@ -70,9 +60,7 @@ const shapeOrder = (so, invoiced = {}) => ({
 async function checkItems(salesOrderId, items, excludeId) {
   const so = await SalesOrder.findById(salesOrderId).lean();
   if (!so) throw fail('Sales Order not found', 404);
-  if (!INVOICEABLE.includes(so.status)) {
-    throw fail('Sales Order must be confirmed before invoicing');
-  }
+  if (!INVOICEABLE.includes(so.status)) throw fail('Sales Order must be confirmed before invoicing');
   if (!Array.isArray(items) || !items.length) throw fail('Add at least one invoice item');
 
   const invoiced = await invoicedByOrder(salesOrderId, excludeId);
@@ -91,30 +79,32 @@ async function checkItems(salesOrderId, items, excludeId) {
     const qty = clean(it.qty);
 
     if (!(qty > 0)) throw fail('Invoice quantity must be more than 0');
-    if (qty > pending + 1e-6) {
-      throw fail(`Only ${pending} quantity is pending to invoice for ${line.name || 'item'}`);
-    }
+    if (qty > pending + 1e-6) throw fail(`Only ${pending} quantity is pending to invoice for ${line.name || 'item'}`);
   }
   return so;
 }
 
+// Next number from the Active series of the invoice date's financial year (April to March)
+async function nextInvoiceNo(date) {
+  const day = new Date(date);
+  if (!date || Number.isNaN(day.getTime())) throw fail('Invoice date is required');
+  const start = day.getMonth() >= 3 ? day.getFullYear() : day.getFullYear() - 1;
+  const financialYear = `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
+  const series = await InvoiceSeries.findOne({ status: 'Active', financialYear }).sort({ createdAt: -1 });
+  if (!series) throw fail(`Add an Active invoice series for ${financialYear}`);
+  return InvoiceSeries.issueNumber(series._id);
+}
+
 const calcGrandTotal = (items) =>
-  items.reduce(
-    (sum, it) => sum + clean(it.qty) * clean(it.rate) * (1 + clean(it.tax) / 100),
-    0
-  );
+  items.reduce((sum, it) => sum + clean(it.qty) * clean(it.rate) * (1 + clean(it.tax) / 100), 0);
 
 const FIELDS = ['date', 'salesOrder', 'items', 'remarks'];
 const pick = (body) =>
   Object.fromEntries(FIELDS.filter((f) => f in body).map((f) => [f, body[f]]));
 
 exports.lookups = wrap(async (req, res) => {
-  const orders = await SalesOrder.find({ status: { $in: INVOICEABLE } })
-    .sort({ createdAt: -1 })
-    .lean();
-  const data = await Promise.all(
-    orders.map(async (so) => shapeOrder(so, await invoicedByOrder(so._id)))
-  );
+  const orders = await SalesOrder.find({ status: { $in: INVOICEABLE } }).sort({ createdAt: -1 }).lean();
+  const data = await Promise.all(orders.map(async (so) => shapeOrder(so, await invoicedByOrder(so._id))));
   res.json({ success: true, data });
 });
 
@@ -148,10 +138,7 @@ exports.list = wrap(async (req, res) => {
       .lean(),
     SalesInvoice.countDocuments(filter)
   ]);
-  const data = rows.map((r) => ({
-    ...r,
-    salesOrder: r.salesOrder ? shapeOrder(r.salesOrder) : null
-  }));
+  const data = rows.map((r) => ({ ...r, salesOrder: r.salesOrder ? shapeOrder(r.salesOrder) : null }));
   res.json({ success: true, data, total });
 });
 
@@ -159,16 +146,10 @@ exports.create = wrap(async (req, res) => {
   const body = pick(req.body);
   const so = await checkItems(body.salesOrder, body.items);
 
-  const counter = await Counter.findByIdAndUpdate(
-    'salesInvoice',
-    { $inc: { seq: 1 } },
-    { new: true, upsert: true }
-  );
-
   const doc = await SalesInvoice.create({
     ...body,
     customer: so.partyId,
-    invoiceNo: `INV-${String(counter.seq).padStart(4, '0')}`,
+    invoiceNo: await nextInvoiceNo(body.date),
     grandTotal: calcGrandTotal(body.items),
     status: 'Draft',
     createdBy: req.user?._id
@@ -184,12 +165,7 @@ exports.update = wrap(async (req, res) => {
   const body = pick(req.body);
   const so = await checkItems(body.salesOrder, body.items, doc._id);
 
-  doc.set({
-    ...body,
-    customer: so.partyId,
-    grandTotal: calcGrandTotal(body.items),
-    updatedBy: req.user?._id
-  });
+  doc.set({ ...body, customer: so.partyId, grandTotal: calcGrandTotal(body.items), updatedBy: req.user?._id });
   await doc.save();
   res.json({ success: true, data: doc });
 });
@@ -204,7 +180,7 @@ exports.post = wrap(async (req, res) => {
   const stock = await fgStock();
   for (const it of doc.items) {
     const have = stock[String(it.item)] || 0;
-    if (it.qty > have + 1e-6) throw fail(`FG stock mein sirf ${have} quantity hai`);
+    if (it.qty > have + 1e-6) throw fail(`Only ${have} quantity is in FG stock`);
   }
 
   doc.set({ status: 'Posted', updatedBy: req.user?._id });

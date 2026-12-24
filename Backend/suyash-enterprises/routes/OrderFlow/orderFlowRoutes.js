@@ -8,7 +8,6 @@ const purchaseOrder = require('../../controllers/OrderFlow/purchaseOrderControll
 const rmReceipt = require('../../controllers/OrderFlow/rmReceiptController');
 const materialRequisition = require('../../controllers/OrderFlow/materialRequisitionController');
 const materialIssue = require('../../controllers/OrderFlow/materialIssueController');
-
 const goods = require('../../controllers/OrderFlow/goodsController');
 const jwo = require('../../controllers/OrderFlow/jobWorkController');
 const min = require('../../controllers/OrderFlow/materialInController');
@@ -29,41 +28,25 @@ const wrap = (fn) => (req, res) =>
     })
   );
 
-// ===== UOM =====
-router.get('/uom', master.uom.list);
-router.post('/uom', master.uom.create);
-router.put('/uom/:id', master.uom.update);
-router.delete('/uom/:id', master.uom.remove);
+// list, create, update, delete
+const crud = (path, controller) => {
+  router.get(`/${path}`, controller.list);
+  router.post(`/${path}`, controller.create);
+  router.put(`/${path}/:id`, controller.update);
+  router.delete(`/${path}/:id`, controller.remove);
+};
 
-// ===== Supplier =====
-router.get('/supplier', master.supplier.list);
-router.post('/supplier', master.supplier.create);
-router.put('/supplier/:id', master.supplier.update);
-router.delete('/supplier/:id', master.supplier.remove);
+crud('uom', master.uom);
+crud('supplier', master.supplier);
+crud('customer', master.customer);
+crud('warehouse', master.warehouse);
+crud('raw-material', master.rawMaterial);
+crud('bom', bom);
+crud('process-type', master.processType);
 
-// ===== Customer =====
-router.get('/customer', master.customer.list);
-router.post('/customer', master.customer.create);
-router.put('/customer/:id', master.customer.update);
-router.delete('/customer/:id', master.customer.remove);
-
-// ===== Warehouse =====
-router.get('/warehouse', master.warehouse.list);
-router.post('/warehouse', master.warehouse.create);
-router.put('/warehouse/:id', master.warehouse.update);
-router.delete('/warehouse/:id', master.warehouse.remove);
-
-// ===== Tax Config =====
-router.get('/tax-config', master.taxConfig.list);
-router.post('/tax-config', master.taxConfig.create);
-router.put('/tax-config/:id', master.taxConfig.update);
-router.delete('/tax-config/:id', master.taxConfig.remove);
-
-// ===== Raw Material =====
-router.get('/raw-material', master.rawMaterial.list);
-router.post('/raw-material', master.rawMaterial.create);
-router.put('/raw-material/:id', master.rawMaterial.update);
-router.delete('/raw-material/:id', master.rawMaterial.remove);
+// ===== Tax / Invoice Configuration =====
+crud('tax-config', master.taxConfig);
+crud('invoice-series', master.invoiceSeries);
 
 // ===== Product =====
 router.get('/product', wrap(async (req, res) => {
@@ -71,36 +54,27 @@ router.get('/product', wrap(async (req, res) => {
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 500);
   const search = escapeRegex(String(req.query.search || '').trim());
 
-  const filter = search
-    ? {
-        $or: [
-          { code: new RegExp(search, 'i') },
-          { name: new RegExp(search, 'i') }
-        ]
-      }
-    : {};
-
-  if (req.query.category) {
-    filter.category = String(req.query.category);
+  const filter = {};
+  if (search) {
+    const regex = new RegExp(search, 'i');
+    // Category is saved as FG / SFG, so match the words shown on screen too
+    const categories = Object.entries({ FG: 'Finished Good', SFG: 'Semi Finished Good' })
+      .filter(([key, label]) => regex.test(key) || regex.test(label))
+      .map(([key]) => key);
+    filter.$or = [{ code: regex }, { name: regex }, { category: { $in: categories } }];
   }
 
+  if (req.query.category) filter.category = String(req.query.category);
+
   const [rows, total] = await Promise.all([
-    Product.find(filter)
-      .sort({ createdAt: -1, _id: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit),
+    Product.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit),
     Product.countDocuments(filter)
   ]);
 
   res.json({
     success: true,
     data: rows,
-    pagination: {
-      page,
-      limit,
-      total,
-      totalPages: Math.ceil(total / limit) || 1
-    },
+    pagination: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 },
     rows,
     total
   });
@@ -108,44 +82,21 @@ router.get('/product', wrap(async (req, res) => {
 
 router.post('/product', wrap(async (req, res) => {
   const doc = await Product.create(req.body);
-  res.status(201).json({
-    ...doc.toObject(),
-    success: true,
-    data: doc
-  });
+  res.status(201).json({ ...doc.toObject(), success: true, data: doc });
 }));
 
 router.put('/product/:id', wrap(async (req, res) => {
   const doc = await Product.findById(req.params.id);
-
-  if (!doc) {
-    return res.status(404).json({ message: 'Product not found' });
-  }
+  if (!doc) return res.status(404).json({ message: 'Product not found' });
 
   const { _id, ...data } = req.body;
   doc.set(data);
   await doc.save();
 
-  res.json({
-    ...doc.toObject(),
-    success: true,
-    data: doc
-  });
+  res.json({ ...doc.toObject(), success: true, data: doc });
 }));
 
 router.delete('/product/:id', master.product.remove);
-
-// ===== BOM =====
-router.get('/bom', bom.list);
-router.post('/bom', bom.create);
-router.put('/bom/:id', bom.update);
-router.delete('/bom/:id', bom.remove);
-
-// ===== Process Type =====
-router.get('/process-type', master.processType.list);
-router.post('/process-type', master.processType.create);
-router.put('/process-type/:id', master.processType.update);
-router.delete('/process-type/:id', master.processType.remove);
 
 // ===== Sales Order =====
 router.get('/tx/sales-order/lookups', salesOrder.lookups);
@@ -242,3 +193,4 @@ router.get('/stock/sfg', stock.sfg);
 router.get('/stock/fg', stock.fg);
 
 module.exports = router;
+
