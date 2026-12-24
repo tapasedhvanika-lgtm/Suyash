@@ -24,7 +24,7 @@ const supplierSchema = new mongoose.Schema(
       maxlength: [250, 'Address cannot be more than 250 characters']
     },
     contactPerson: { ...text, match: [/^[A-Za-z][A-Za-z .]{1,49}$/, 'Contact person can have only letters, spaces and dots'] },
-    contactNumber: { ...text, match: [/^[6-9]\d{9}$/, 'Enter a 10-digit mobile number'] },
+    contactNumber: { ...text, match: [/^[6-9]\d{9}$/, 'Mobile number must be 10 digits and start with 6, 7, 8 or 9'] },
     email: { ...text, lowercase: true, match: [/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, 'Enter a valid email'] },
     gstin: {
       ...upper,

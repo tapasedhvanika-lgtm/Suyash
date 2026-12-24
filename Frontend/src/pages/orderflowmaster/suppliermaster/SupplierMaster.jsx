@@ -27,7 +27,7 @@ const RULES = {
   name: [/^.{3,100}$/, 'Name must be at least 3 characters'],
   address: [/^[\s\S]{10,250}$/, 'Enter the full address (at least 10 characters)'],
   contactPerson: [/^[A-Za-z][A-Za-z .]{1,49}$/, 'Only letters, spaces and dots (at least 2)'],
-  contactNumber: [/^[6-9]\d{9}$/, 'Enter a 10-digit mobile number'],
+  contactNumber: [/^[6-9]\d{9}$/, 'Mobile number must be 10 digits and start with 6, 7, 8 or 9'],
   email: [/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, 'Enter a valid email'],
   gstin: [/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, 'Enter a valid 15-character GSTIN'],
   pan: [/^[A-Z]{5}\d{4}[A-Z]$/, 'PAN must look like ABCDE1234F']
