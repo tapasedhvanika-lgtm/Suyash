@@ -5,6 +5,12 @@ const Requisition = require('../../models/OrderFlow/PurchaseRequisition');
 const PurchaseOrder = require('../../models/OrderFlow/PurchaseOrder');
 const Receipt = require('../../models/OrderFlow/RMReceipt');
 const SalesInvoice = require('../../models/OrderFlow/SalesInvoice');
+const MaterialRequisition = require('../../models/OrderFlow/MaterialRequisition');
+const MaterialIssue = require('../../models/OrderFlow/MaterialIssue');
+const Goods = require('../../models/OrderFlow/Goods');
+const JobWorkOut = require('../../models/OrderFlow/JobWorkOut');
+const MaterialIn = require('../../models/OrderFlow/MaterialIn');
+const ConvertToFG = require('../../models/OrderFlow/ConvertToFG');
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const handle = (fn) => async (req, res) => {
@@ -125,18 +131,43 @@ exports.remove = handle(async (req) => {
 // Order se bane saare documents
 exports.linked = handle(async (req) => {
   const order = await find(req.params.id);
-  const get = (Model, ids) => Model.find({ sourceId: { $in: ids } }).sort({ createdAt: 1 }).lean();
-  const requisitions = await get(Requisition, [order._id]);
-  const purchaseOrders = await get(PurchaseOrder, requisitions.map((d) => d._id));
-  const receipts = await get(Receipt, purchaseOrders.map((d) => d._id));
-  const invoices = await SalesInvoice.find({ salesOrder: order._id }).sort({ createdAt: 1 }).lean();
-  const rows = (type, docs) => docs.map((d) => ({ type, docNo: d.docNo, sourceNo: d.sourceNo, date: d.date, status: d.status }));
+  const get = (Model, filter) => Model.find(filter).sort({ createdAt: 1 }).lean();
+  const ids = (docs) => docs.map((d) => d._id);
+
+  const requisitions = await get(Requisition, { sourceId: order._id });
+  const purchaseOrders = await get(PurchaseOrder, { sourceId: { $in: ids(requisitions) } });
+  const receipts = await get(Receipt, { sourceId: { $in: ids(purchaseOrders) } });
+
+  const materialReqs = await get(MaterialRequisition, { salesOrderNo: order.docNo });
+  const issues = await get(MaterialIssue, { sourceId: { $in: ids(materialReqs) } });
+  const goods = await get(Goods, { materialIssue: { $in: ids(issues) } });
+  const challans = await get(JobWorkOut, { 'items.goods': { $in: ids(goods) } });
+  const inwards = await get(MaterialIn, { jobWorkOut: { $in: ids(challans) } });
+  const conversions = await get(ConvertToFG, { goods: { $in: ids(goods) } });
+  const invoices = await get(SalesInvoice, { salesOrder: order._id });
+
+  const byId = (docs, field) => Object.fromEntries(docs.map((d) => [String(d._id), d[field]]));
+  const issueNo = byId(issues, 'docNo');
+  const goodsNo = byId(goods, 'goodsNo');
+  const challanNo = byId(challans, 'challanNo');
+  const inwardNo = byId(inwards, 'inwardNo');
+
+  const rows = (type, docs, number = (d) => d.docNo, source = (d) => d.sourceNo) =>
+    docs.map((d) => ({ type, docNo: number(d), sourceNo: source(d), date: d.date, status: d.status }));
+
   return {
     data: [
       ...rows('Purchase Requisition', requisitions),
       ...rows('Purchase Order', purchaseOrders),
       ...rows('Raw Material Receipt', receipts),
-      ...rows('Sales Invoice', invoices.map((d) => ({ ...d, docNo: d.invoiceNo, sourceNo: order.docNo }))),
+      ...rows('Material Requisition', materialReqs, (d) => d.docNo, () => order.docNo),
+      ...rows('Material Issue Slip', issues),
+      ...rows('Goods', goods, (d) => d.goodsNo, (d) => issueNo[String(d.materialIssue)]),
+      ...rows('Job Work Out', challans, (d) => d.challanNo,
+        (d) => d.items.map((i) => goodsNo[String(i.goods)]).filter(Boolean).join(', ')),
+      ...rows('Material In', inwards, (d) => d.inwardNo, (d) => challanNo[String(d.jobWorkOut)]),
+      ...rows('Convert to FG', conversions, (d) => d.conversionNo, (d) => inwardNo[String(d.materialIn)]),
+      ...rows('Sales Invoice', invoices, (d) => d.invoiceNo, () => order.docNo),
     ],
   };
 });

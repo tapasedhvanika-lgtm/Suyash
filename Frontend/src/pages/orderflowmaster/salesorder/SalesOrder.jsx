@@ -135,6 +135,47 @@ function ViewModal({ order, onClose }) {
   );
 }
 
+function LinkedModal({ order, onClose }) {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api(`/${order._id}/linked`).then((r) => setRows(r.data)).catch((e) => setError(msg(e)));
+  }, [order._id]);
+  return (
+    <div className="fixed inset-0 z-[9999] bg-black/50 flex items-center justify-center p-4">
+      <div role="dialog" aria-modal="true" aria-label="Linked Documents" className="bg-white rounded-2xl w-full max-w-3xl max-h-full flex flex-col overflow-hidden">
+        <h2 className="bg-[#063C3F] text-white text-xl font-bold px-8 py-5 shrink-0">Linked Documents - {order.docNo}</h2>
+        <div className="px-8 py-4 overflow-auto">
+          {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+          {!error && !rows && <p className="text-sm text-gray-500">Loading...</p>}
+          {rows?.length === 0 && <p className="text-sm text-gray-500">No documents created from this order yet.</p>}
+          {rows?.length > 0 && (
+            <table className="w-full text-sm text-left">
+              <thead className="bg-gray-50 text-gray-500">
+                <tr>{['Document', 'Number', 'Created from', 'Date', 'Status'].map((h) => <th key={h} className="px-4 py-2.5 font-medium">{h}</th>)}</tr>
+              </thead>
+              <tbody>
+                {rows.map((d) => (
+                  <tr key={d.docNo} className="border-t border-gray-200">
+                    <td className="px-4 py-2.5">{d.type}</td>
+                    <td className="px-4 font-semibold">{d.docNo}</td>
+                    <td className="px-4">{d.sourceNo}</td>
+                    <td className="px-4">{day(d.date)}</td>
+                    <td className="px-4">{d.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+        <div className="flex justify-end px-8 py-4 shrink-0">
+          <button type="button" className={plain} onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function SalesOrder() {
   const [query, setQuery] = useState({ search: '', status: '', page: 1 });
   const [list, setList] = useState({ data: [], total: 0, totalPages: 1 });
@@ -144,6 +185,7 @@ export default function SalesOrder() {
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(null);
   const [statusBox, setStatusBox] = useState(null);
+  const [linkedOf, setLinkedOf] = useState(null);
 
   const load = useCallback(async () => {
     try { setList(await api('', 'GET', undefined, query)); } catch (e) { setError(msg(e)); }
@@ -193,7 +235,7 @@ export default function SalesOrder() {
 
   const showMenu = (e, row) => {
     const box = e.currentTarget.getBoundingClientRect();
-    setMenu({ row, top: Math.min(box.bottom + 4, window.innerHeight - 180), left: box.right - 170 });
+    setMenu({ row, top: Math.min(box.bottom + 4, window.innerHeight - 220), left: box.right - 170 });
   };
   const run = (action) => { const { row } = menu; setMenu(null); action(row); };
 
@@ -254,6 +296,7 @@ export default function SalesOrder() {
           <div className="fixed inset-0 z-[1500]" onClick={() => setMenu(null)} onWheel={() => setMenu(null)} />
           <div className="fixed z-[1501] w-[170px] p-1.5 bg-white border border-gray-200 rounded-xl shadow-lg" style={{ top: menu.top, left: menu.left }}>
             <button className={item} onClick={() => run((r) => open(r, true))}>View Details</button>
+            <button className={item} onClick={() => run(setLinkedOf)}>Linked Documents</button>
             <button className={item} disabled={!['Draft', 'Confirmed'].includes(menu.row.status)} onClick={() => run((r) => open(r))}>Edit</button>
             <button className={item} disabled={!NEXT[menu.row.status].length} onClick={() => run((r) => { setError(''); setStatusBox({ row: r, status: '' }); })}>Update Status</button>
             <button className={`${item} text-red-700`} disabled={!['Draft', 'Cancelled'].includes(menu.row.status)} onClick={() => run(remove)}>Delete</button>
@@ -262,6 +305,7 @@ export default function SalesOrder() {
       )}
 
       {form?.readOnly && <Portal><ViewModal order={form} onClose={() => setForm(null)} /></Portal>}
+      {linkedOf && <Portal><LinkedModal order={linkedOf} onClose={() => setLinkedOf(null)} /></Portal>}
 
       {statusBox && (
         <Portal>
