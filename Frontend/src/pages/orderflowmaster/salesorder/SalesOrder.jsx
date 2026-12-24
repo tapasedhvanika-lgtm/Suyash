@@ -33,7 +33,7 @@ const Field = ({ label, children }) => (
   <label className="block text-sm font-medium text-gray-700"><span className="block mb-1">{label}</span>{children}</label>
 );
 
-// Renders dialogs on the body, so the navbar cannot cover them
+
 const Portal = ({ children }) => createPortal(children, document.body);
 
 function ViewModal({ order, onClose }) {
@@ -82,7 +82,7 @@ function ViewModal({ order, onClose }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table> 
           </div>
 
           <div className="ml-auto max-w-xs mt-3 text-sm space-y-1.5">
