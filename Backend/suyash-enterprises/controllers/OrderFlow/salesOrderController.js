@@ -5,6 +5,7 @@ const Requisition = require('../../models/OrderFlow/PurchaseRequisition');
 const PurchaseOrder = require('../../models/OrderFlow/PurchaseOrder');
 const Receipt = require('../../models/OrderFlow/RMReceipt');
 const SalesInvoice = require('../../models/OrderFlow/SalesInvoice');
+const MaterialRequisition = require('../../models/OrderFlow/MaterialRequisition');
 const TaxConfig = require('../../models/OrderFlow/TaxConfig');
 const { checkTaxRates } = require('./masterController');
 
@@ -61,19 +62,27 @@ exports.lookups = handle(async () => {
 });
 
 exports.list = handle(async (req) => {
-  const page = Math.max(Number(req.query.page) || 1, 1);
-  const limit = 5;
+  const requested = Math.max(parseInt(req.query.page, 10) || 1, 1);
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 5, 1), 100);
   const q = {};
   if (req.query.status) q.status = req.query.status;
   if (req.query.search) {
     const rx = new RegExp(String(req.query.search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     q.$or = [{ docNo: rx }, { partyName: rx }];
   }
-  const [data, total] = await Promise.all([
-    SalesOrder.find(q).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
-    SalesOrder.countDocuments(q),
+  const total = await SalesOrder.countDocuments(q);
+  const totalPages = Math.max(Math.ceil(total / limit), 1);
+  // A page past the end (for example after deleting its last order) returns the last page
+  const page = Math.min(requested, totalPages);
+  const data = await SalesOrder.find(q).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean();
+  // locked = a live requisition or invoice uses this order, so it cannot be edited once Confirmed
+  const ids = data.map((d) => d._id);
+  const [inRequisition, inInvoice] = await Promise.all([
+    Requisition.distinct('sourceId', { sourceId: { $in: ids }, status: { $ne: 'Cancelled' } }),
+    SalesInvoice.distinct('salesOrder', { salesOrder: { $in: ids }, status: { $ne: 'Cancelled' } }),
   ]);
-  return { data, total, totalPages: Math.max(Math.ceil(total / limit), 1) };
+  const used = new Set([...inRequisition, ...inInvoice].map(String));
+  return { data: data.map((d) => ({ ...d, locked: used.has(String(d._id)) })), total, totalPages, page, limit };
 });
 
 const NEXT = {
@@ -90,12 +99,12 @@ const find = async (id) => {
   return order;
 };
 
-const blockIfLinked = async (order) => {
+const blockIfLinked = async (order, then = 'first') => {
   if (await Requisition.exists({ sourceId: order._id, status: { $ne: 'Cancelled' } })) {
-    throw fail('Cancel the linked requisition first');
+    throw fail(`Cancel the linked requisition ${then}`);
   }
   if (await SalesInvoice.exists({ salesOrder: order._id, status: { $ne: 'Cancelled' } })) {
-    throw fail('Cancel the linked sales invoice first');
+    throw fail(`Cancel the linked sales invoice ${then}`);
   }
 };
 
@@ -103,6 +112,7 @@ const blockIfLinked = async (order) => {
 const blockDelete = async (order) => {
   const found = [];
   if (await Requisition.exists({ sourceId: order._id })) found.push('a Purchase Requisition');
+  if (await MaterialRequisition.exists({ salesOrderId: order._id })) found.push('a Material Requisition');
   if (await SalesInvoice.exists({ salesOrder: order._id })) found.push('a Sales Invoice');
   if (found.length) throw fail(`Cannot delete: this order has ${found.join(' and ')}.`);
 };
@@ -120,6 +130,8 @@ exports.create = handle(async (req) => {
 exports.update = handle(async (req) => {
   const order = await find(req.params.id);
   if (!['Draft', 'Confirmed'].includes(order.status)) throw fail(`A ${order.status} order cannot be edited`);
+  // A Confirmed order is frozen once a requisition or invoice is made from it
+  if (order.status === 'Confirmed') await blockIfLinked(order, 'before editing this order');
   const doc = await build(req.body, order);
   if (order.status === 'Confirmed') doc.status = 'Confirmed';
   else if (doc.status !== order.status) order.statusHistory.push({ status: doc.status });
@@ -152,6 +164,7 @@ exports.linked = handle(async (req) => {
   const requisitions = await get(Requisition, [order._id]);
   const purchaseOrders = await get(PurchaseOrder, requisitions.map((d) => d._id));
   const receipts = await get(Receipt, purchaseOrders.map((d) => d._id));
+  const materialRequisitions = await MaterialRequisition.find({ salesOrderId: order._id }).sort({ createdAt: 1 }).lean();
   const invoices = await SalesInvoice.find({ salesOrder: order._id }).sort({ createdAt: 1 }).lean();
   const rows = (type, docs) => docs.map((d) => ({ type, docNo: d.docNo, sourceNo: d.sourceNo, date: d.date, status: d.status }));
   return {
@@ -159,6 +172,7 @@ exports.linked = handle(async (req) => {
       ...rows('Purchase Requisition', requisitions),
       ...rows('Purchase Order', purchaseOrders),
       ...rows('Raw Material Receipt', receipts),
+      ...rows('Material Requisition', materialRequisitions.map((d) => ({ ...d, sourceNo: order.docNo }))),
       ...rows('Sales Invoice', invoices.map((d) => ({ ...d, docNo: d.invoiceNo, sourceNo: order.docNo }))),
     ],
   };

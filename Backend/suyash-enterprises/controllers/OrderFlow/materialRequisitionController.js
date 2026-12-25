@@ -73,7 +73,7 @@ exports.lookups = wrap(async (req, res) => {
   const Bom = mongoose.model('OrderFlowBom');
   const [materials, salesOrders, boms, rawMaterials] = await Promise.all([
     stockList(),
-    SalesOrder.find({ status: 'Confirmed' }).select('docNo items').sort({ createdAt: -1 }).lean(),
+    SalesOrder.find({ status: { $in: ['Confirmed', 'In Progress'] } }).select('docNo items').sort({ createdAt: -1 }).lean(),
     // Newest first, so the first BOM found for a product is the one in force
     Bom.find({ status: 'Active', effectiveDate: { $lte: new Date() } }).sort({ effectiveDate: -1, createdAt: -1 }).lean(),
     RawMaterial.find().select('name').lean()
@@ -83,7 +83,7 @@ exports.lookups = wrap(async (req, res) => {
 
 // Server-side search, filter and pagination
 exports.list = wrap(async (req, res) => {
-  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const requested = Math.max(1, parseInt(req.query.page, 10) || 1);
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 100);
   const search = escapeRegex(String(req.query.search || '').trim());
   const filter = {};
@@ -92,11 +92,12 @@ exports.list = wrap(async (req, res) => {
     const rx = new RegExp(search, 'i');
     filter.$or = [{ docNo: rx }, { requestedBy: rx }, { salesOrderNo: rx }, { 'items.itemName': rx }];
   }
-  const [data, total] = await Promise.all([
-    MaterialRequisition.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean(),
-    MaterialRequisition.countDocuments(filter)
-  ]);
-  res.json({ success: true, data, page, limit, total, totalPages: Math.ceil(total / limit) || 1 });
+  const total = await MaterialRequisition.countDocuments(filter);
+  const totalPages = Math.ceil(total / limit) || 1;
+  // A page past the end returns the last page
+  const page = Math.min(requested, totalPages);
+  const data = await MaterialRequisition.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean();
+  res.json({ success: true, data, page, limit, total, totalPages });
 });
 
 exports.create = wrap(async (req, res) => {
@@ -118,6 +119,10 @@ exports.updateStatus = wrap(async (req, res) => {
   const { status } = req.body;
   if (!NEXT[doc.status]?.includes(status)) fail(`Cannot change ${doc.status} to ${status}`);
   if (status === 'Approved') await checkStock(doc.items);
+  // Material already given to production: the slip must be cancelled first
+  if (status === 'Cancelled' && await MaterialIssue.exists({ sourceId: doc._id, status: 'Confirmed' })) {
+    fail('Cancel the linked issue slip first');
+  }
   doc.set({ status, updatedBy: req.user?._id });
   await doc.save();
   res.json({ success: true, data: doc });

@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useCallback } from 'react';
+﻿import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import BASE_URL from '../../../config/Config';
@@ -9,14 +9,18 @@ const api = async (path = '', method = 'GET', data, params) =>
 const msg = (e) => e.response?.data?.message || e.message;
 const day = (d) => (d ? String(d).slice(0, 10) : '');
 
-const STATUSES = ['Draft', 'Approved', 'Partly Issued', 'Issued', 'Cancelled'];
 const NEXT = { Draft: ['Approved', 'Cancelled'], Approved: ['Partly Issued', 'Issued', 'Cancelled'], 'Partly Issued': ['Issued', 'Cancelled'] };
+const STATUSES = ['Draft', 'Approved', 'Partly Issued', 'Issued', 'Cancelled'];
 const BADGE = { Draft: 'bg-yellow-100 text-yellow-700', Approved: 'bg-blue-100 text-blue-700', 'Partly Issued': 'bg-orange-100 text-orange-700', Issued: 'bg-green-100 text-green-700', Cancelled: 'bg-red-100 text-red-700' };
-const input = 'w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-[#0A5C60]';
+const input = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:border-[#0A5C60]';
 const primary = 'bg-[#063C3F] text-white rounded-lg text-sm font-semibold px-5 py-2.5 hover:bg-[#0A5C60] disabled:opacity-50';
 const plain = 'border border-gray-300 rounded-lg text-sm px-4 py-2 text-gray-600 hover:bg-gray-50 disabled:opacity-40';
-const item = 'block w-full text-left px-3 py-2 text-sm rounded hover:bg-gray-100 disabled:opacity-40';
+const item = 'block w-full text-left px-3 py-2 text-sm rounded hover:bg-gray-100 disabled:opacity-40 disabled:hover:bg-transparent';
 const font = { fontFamily: 'Roboto, Helvetica, Arial, sans-serif' };
+
+const PAGE_SIZES = [5, 10, 25, 50];
+// Table columns and their widths (total 100%)
+const COLUMNS = [['Requisition No', '14%'], ['Date', '11%'], ['Sales Order', '12%'], ['Requested By', '24%'], ['Materials', '18%'], ['Status', '12%'], ['Actions', '9%']];
 
 const Field = ({ label, children }) => (
   <label className="block text-sm font-medium text-gray-700"><span className="block mb-1">{label}</span>{children}</label>
@@ -33,8 +37,10 @@ const Dialog = ({ title, wide, children }) => createPortal(
 );
 
 export default function MaterialRequisition() {
-  const [search, setSearch] = useState('');
   const [query, setQuery] = useState({ search: '', status: '', page: 1, limit: 10 });
+  const [searchText, setSearchText] = useState('');
+  const [loading, setLoading] = useState(true);
+  const latest = useRef(0);
   const [list, setList] = useState({ data: [], total: 0, totalPages: 1 });
   const [options, setOptions] = useState({ materials: [], salesOrders: [], boms: [], rawMaterials: [] });
   const [form, setForm] = useState(null);
@@ -44,21 +50,29 @@ export default function MaterialRequisition() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // Wait until typing stops before searching on the server
-  useEffect(() => {
-    const timer = setTimeout(() => setQuery((q) => (q.search === search ? q : { ...q, search, page: 1 })), 350);
-    return () => clearTimeout(timer);
-  }, [search]);
-
   const load = useCallback(async () => {
+    const request = ++latest.current;
+    setLoading(true);
     try {
       const res = await api('', 'GET', undefined, query);
-      // If the last row of a page was deleted, go back one page
-      if (query.page > res.totalPages) setQuery({ ...query, page: res.totalPages });
-      else setList(res);
-    } catch (e) { setError(msg(e)); }
+      if (request !== latest.current) return; // a newer search or page is already loading
+      setList(res);
+      if (res.page && res.page !== query.page) setQuery((q) => ({ ...q, page: res.page }));
+    } catch (e) {
+      if (request === latest.current) setError(msg(e));
+    }
+    if (request === latest.current) setLoading(false);
   }, [query]);
   useEffect(() => { load(); }, [load]);
+
+  // Search the server only after typing stops
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const search = searchText.trim();
+      setQuery((q) => (q.search === search ? q : { ...q, search, page: 1 }));
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [searchText]);
 
   const open = async (row) => {
     setError('');
@@ -120,7 +134,7 @@ export default function MaterialRequisition() {
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6 flex flex-wrap gap-4">
         <input className={`${input} flex-1 min-w-[240px] max-w-xl`} placeholder="Search by requisition no., requester, sales order or material..."
-          value={search} onChange={(e) => setSearch(e.target.value)} />
+          value={searchText} onChange={(e) => setSearchText(e.target.value)} />
         <select className={`${input} !w-auto`} aria-label="Filter by status" value={query.status}
           onChange={(e) => setQuery({ ...query, status: e.target.value, page: 1 })}>
           <option value="">All Status</option>
@@ -132,19 +146,20 @@ export default function MaterialRequisition() {
       {!form && !statusBox && alert}
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
-        <table className="w-full text-sm text-left">
+        <table className="w-full min-w-[980px] table-fixed text-sm text-left">
+          <colgroup>{COLUMNS.map(([h, width]) => <col key={h} style={{ width }} />)}</colgroup>
           <thead className="bg-[#063C3F] text-white">
-            <tr>{['Requisition No', 'Date', 'Sales Order', 'Requested By', 'Materials', 'Status', 'Actions'].map((h) => <th key={h} className="px-4 py-4">{h}</th>)}</tr>
+            <tr>{COLUMNS.map(([h]) => <th key={h} className="px-4 py-4">{h}</th>)}</tr>
           </thead>
           <tbody>
-            {list.data.length === 0 && <tr><td colSpan={7} className="p-10 text-center text-gray-400">No records found</td></tr>}
+            {list.data.length === 0 && <tr><td colSpan={COLUMNS.length} className="p-10 text-center text-gray-400">{loading ? 'Loading...' : 'No records found'}</td></tr>}
             {list.data.map((r) => (
               <tr key={r._id} className="border-b border-gray-200 hover:bg-gray-50">
                 <td className="px-4 py-4 font-bold">{r.docNo}</td>
                 <td className="px-4">{day(r.date)}</td>
                 <td className="px-4">{r.salesOrderNo || '-'}</td>
-                <td className="px-4">{r.requestedBy}</td>
-                <td className="px-4">{r.items.map((i) => i.itemName).join(', ')}</td>
+                <td className="px-4 break-words">{r.requestedBy}</td>
+                <td className="px-4 break-words">{r.items.map((i) => i.itemName).join(', ')}</td>
                 <td className="px-4"><span className={`px-3 py-1 rounded-full text-xs font-medium ${BADGE[r.status]}`}>{r.status}</span></td>
                 <td className="px-4">
                   <button aria-label={`Actions for ${r.docNo}`} className="px-3 text-xl font-bold text-gray-600 rounded-md hover:bg-gray-100"
@@ -159,14 +174,14 @@ export default function MaterialRequisition() {
         </table>
         <div className="flex flex-wrap justify-between items-center gap-3 px-4 py-3 text-xs text-gray-500">
           <span>Total: {list.total} record(s)</span>
-          <span className="flex items-center gap-3">
-            <select className="border border-gray-300 rounded-lg px-2 py-2" aria-label="Rows per page" value={query.limit}
+          <span className="flex flex-wrap items-center gap-3">
+            <select className={`${input} !w-auto`} aria-label="Records per page" value={query.limit}
               onChange={(e) => setQuery({ ...query, limit: Number(e.target.value), page: 1 })}>
-              {[10, 25, 50].map((n) => <option key={n} value={n}>{n} per page</option>)}
+              {PAGE_SIZES.map((n) => <option key={n} value={n}>{n} per page</option>)}
             </select>
             <span>Page {query.page} of {list.totalPages}</span>
-            <button className={plain} disabled={query.page <= 1} onClick={() => setQuery({ ...query, page: query.page - 1 })}>Previous</button>
-            <button className={plain} disabled={query.page >= list.totalPages} onClick={() => setQuery({ ...query, page: query.page + 1 })}>Next</button>
+            <button className={plain} disabled={loading || query.page <= 1} onClick={() => setQuery({ ...query, page: query.page - 1 })}>Previous</button>
+            <button className={plain} disabled={loading || query.page >= list.totalPages} onClick={() => setQuery({ ...query, page: query.page + 1 })}>Next</button>
           </span>
         </div>
       </div>
@@ -228,6 +243,7 @@ export default function MaterialRequisition() {
               <Field label="Sales order">
                 <select className={input} value={form.salesOrderId || ''} onChange={(e) => chooseOrder(e.target.value)}>
                   <option value="">None</option>
+                  {form.salesOrderId && !order && <option value={form.salesOrderId}>{form.salesOrderNo}</option>}
                   {options.salesOrders.map((o) => <option key={o._id} value={o._id}>{o.docNo}</option>)}
                 </select>
               </Field>

@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useCallback } from 'react';
+﻿import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import BASE_URL from '../../../config/Config';
@@ -12,11 +12,15 @@ const day = (d) => (d ? String(d).slice(0, 10) : '');
 const STATUSES = ['Draft', 'Confirmed', 'Cancelled'];
 const NEXT = { Draft: ['Confirmed', 'Cancelled'], Confirmed: ['Cancelled'] };
 const BADGE = { Draft: 'bg-yellow-100 text-yellow-700', Confirmed: 'bg-blue-100 text-blue-700', Cancelled: 'bg-red-100 text-red-700' };
-const input = 'w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-[#0A5C60]';
+const input = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:border-[#0A5C60]';
 const primary = 'bg-[#063C3F] text-white rounded-lg text-sm font-semibold px-5 py-2.5 hover:bg-[#0A5C60] disabled:opacity-50';
 const plain = 'border border-gray-300 rounded-lg text-sm px-4 py-2 text-gray-600 hover:bg-gray-50 disabled:opacity-40';
-const item = 'block w-full text-left px-3 py-2 text-sm rounded hover:bg-gray-100 disabled:opacity-40';
+const item = 'block w-full text-left px-3 py-2 text-sm rounded hover:bg-gray-100 disabled:opacity-40 disabled:hover:bg-transparent';
 const font = { fontFamily: 'Roboto, Helvetica, Arial, sans-serif' };
+
+const PAGE_SIZES = [5, 10, 25, 50];
+// Table columns and their widths (total 100%)
+const COLUMNS = [['Slip No', '12%'], ['Date', '12%'], ['Requisition', '12%'], ['Issued To', '28%'], ['Materials', '16%'], ['Status', '11%'], ['Actions', '9%']];
 
 const Field = ({ label, children }) => (
   <label className="block text-sm font-medium text-gray-700"><span className="block mb-1">{label}</span>{children}</label>
@@ -33,31 +37,17 @@ const Dialog = ({ title, wide, children }) => createPortal(
 );
 
 // ---------- Print (A4) ----------
-const esc = (v) =>
-  String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 function printIssueSlip(slip) {
   const rows = (slip.items || [])
-    .map(
-      (it, i) => `<tr>
-        <td>${i + 1}</td>
-        <td>${esc(it.itemName)}</td>
-        <td class="num">${esc(it.qty)}</td>
-      </tr>`
-    )
-    .join("");
-
-  const html = `<!doctype html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>${esc(slip.docNo)}</title>
-<style>
+    .map((it, i) => `<tr><td>${i + 1}</td><td>${esc(it.itemName)}</td><td class="num">${esc(it.qty)}</td></tr>`)
+    .join('');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(slip.docNo)}</title><style>
   @page { size: A4; margin: 14mm; }
   body { font-family: Arial, sans-serif; font-size: 12px; color: #000; margin: 0; }
   h1 { font-size: 20px; margin: 0; text-align: center; }
-  h2 { font-size: 14px; margin: 4px 0 14px; text-align: center;
-       border-bottom: 2px solid #000; padding-bottom: 8px; }
+  h2 { font-size: 14px; margin: 4px 0 14px; text-align: center; border-bottom: 2px solid #000; padding-bottom: 8px; }
   .info { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; margin-bottom: 14px; }
   table { width: 100%; border-collapse: collapse; }
   th, td { border: 1px solid #000; padding: 6px; text-align: left; }
@@ -65,35 +55,24 @@ function printIssueSlip(slip) {
   tr { break-inside: avoid; }
   .sign { display: flex; justify-content: space-between; margin-top: 70px; break-inside: avoid; }
   .sign div { width: 28%; border-top: 1px solid #000; text-align: center; padding-top: 4px; }
-</style>
-</head>
-<body>
-  <h1>Suyash Enterprises</h1>
-  <h2>Material Issue Slip</h2>
+</style></head><body>
+  <h1>Suyash Enterprises</h1><h2>Material Issue Slip</h2>
   <div class="info">
     <div><b>Slip No:</b> ${esc(slip.docNo)}</div>
-    <div><b>Date:</b> ${esc(String(slip.date ?? "").slice(0, 10))}</div>
+    <div><b>Date:</b> ${esc(day(slip.date))}</div>
     <div><b>Requisition:</b> ${esc(slip.sourceNo)}</div>
-    <div><b>Sales Order:</b> ${esc(slip.salesOrderNo || "-")}</div>
+    <div><b>Sales Order:</b> ${esc(slip.salesOrderNo || '-')}</div>
     <div><b>Issued To:</b> ${esc(slip.issuedTo)}</div>
     <div><b>Status:</b> ${esc(slip.status)}</div>
   </div>
-  <table>
-    <thead>
-      <tr><th>Sr</th><th>Raw Material</th><th class="num">Issued Qty</th></tr>
-    </thead>
-    <tbody>${rows}</tbody>
-  </table>
-  ${slip.remarks ? `<p><b>Remarks:</b> ${esc(slip.remarks)}</p>` : ""}
-  <div class="sign">
-    <div>Issued By</div><div>Received By</div><div>Authorised By</div>
-  </div>
-</body>
-</html>`;
+  <table><thead><tr><th>Sr</th><th>Raw Material</th><th class="num">Issued Qty</th></tr></thead><tbody>${rows}</tbody></table>
+  ${slip.remarks ? `<p><b>Remarks:</b> ${esc(slip.remarks)}</p>` : ''}
+  <div class="sign"><div>Issued By</div><div>Received By</div><div>Authorised By</div></div>
+</body></html>`;
 
   // Hidden iframe: avoids popup blockers and your app's CSS
-  const frame = document.createElement("iframe");
-  frame.style.cssText = "position:fixed;width:0;height:0;border:0;";
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'position:fixed;width:0;height:0;border:0;';
   frame.onload = () => {
     const win = frame.contentWindow;
     win.onafterprint = () => frame.remove();
@@ -106,8 +85,10 @@ function printIssueSlip(slip) {
 
 // ---------- Page ----------
 export default function MaterialIssueSlip() {
-  const [search, setSearch] = useState('');
   const [query, setQuery] = useState({ search: '', status: '', page: 1, limit: 10 });
+  const [searchText, setSearchText] = useState('');
+  const [loading, setLoading] = useState(true);
+  const latest = useRef(0);
   const [list, setList] = useState({ data: [], total: 0, totalPages: 1 });
   const [options, setOptions] = useState({ requisitions: [] });
   const [form, setForm] = useState(null);
@@ -117,27 +98,35 @@ export default function MaterialIssueSlip() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // Wait until typing stops before searching on the server
-  useEffect(() => {
-    const timer = setTimeout(() => setQuery((q) => (q.search === search ? q : { ...q, search, page: 1 })), 350);
-    return () => clearTimeout(timer);
-  }, [search]);
-
   const load = useCallback(async () => {
+    const request = ++latest.current;
+    setLoading(true);
     try {
       const res = await api('', 'GET', undefined, query);
-      // If the last row of a page was deleted, go back one page
-      if (query.page > res.totalPages) setQuery({ ...query, page: res.totalPages });
-      else setList(res);
-    } catch (e) { setError(msg(e)); }
+      if (request !== latest.current) return; // a newer search or page is already loading
+      setList(res);
+      if (res.page && res.page !== query.page) setQuery((q) => ({ ...q, page: res.page }));
+    } catch (e) {
+      if (request === latest.current) setError(msg(e));
+    }
+    if (request === latest.current) setLoading(false);
   }, [query]);
   useEffect(() => { load(); }, [load]);
+
+  // Search the server only after typing stops
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const search = searchText.trim();
+      setQuery((q) => (q.search === search ? q : { ...q, search, page: 1 }));
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [searchText]);
 
   const open = async (row) => {
     setError('');
     try {
       setOptions(await api('/lookups'));
-      setForm(row ? { ...row } : { date: new Date().toISOString(), items: [] });
+      setForm(row ? { ...row } : { date: new Date().toLocaleDateString('en-CA'), items: [] });
     } catch (e) { setError(msg(e)); }
   };
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
@@ -184,7 +173,7 @@ export default function MaterialIssueSlip() {
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6 flex flex-wrap gap-4">
         <input className={`${input} flex-1 min-w-[240px] max-w-xl`} placeholder="Search by slip no., requisition, sales order, person or material..."
-          value={search} onChange={(e) => setSearch(e.target.value)} />
+          value={searchText} onChange={(e) => setSearchText(e.target.value)} />
         <select className={`${input} !w-auto`} aria-label="Filter by status" value={query.status}
           onChange={(e) => setQuery({ ...query, status: e.target.value, page: 1 })}>
           <option value="">All Status</option>
@@ -196,25 +185,26 @@ export default function MaterialIssueSlip() {
       {!form && !statusBox && alert}
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
-        <table className="w-full text-sm text-left">
+        <table className="w-full min-w-[980px] table-fixed text-sm text-left">
+          <colgroup>{COLUMNS.map(([h, width]) => <col key={h} style={{ width }} />)}</colgroup>
           <thead className="bg-[#063C3F] text-white">
-            <tr>{['Slip No', 'Date', 'Requisition', 'Issued To', 'Materials', 'Status', 'Actions'].map((h) => <th key={h} className="px-4 py-4">{h}</th>)}</tr>
+            <tr>{COLUMNS.map(([h]) => <th key={h} className="px-4 py-4">{h}</th>)}</tr>
           </thead>
           <tbody>
-            {list.data.length === 0 && <tr><td colSpan={7} className="p-10 text-center text-gray-400">No records found</td></tr>}
+            {list.data.length === 0 && <tr><td colSpan={COLUMNS.length} className="p-10 text-center text-gray-400">{loading ? 'Loading...' : 'No records found'}</td></tr>}
             {list.data.map((r) => (
               <tr key={r._id} className="border-b border-gray-200 hover:bg-gray-50">
                 <td className="px-4 py-4 font-bold">{r.docNo}</td>
                 <td className="px-4">{day(r.date)}</td>
                 <td className="px-4">{r.sourceNo}</td>
-                <td className="px-4">{r.issuedTo}</td>
-                <td className="px-4">{r.items.map((i) => i.itemName).join(', ')}</td>
+                <td className="px-4 break-words">{r.issuedTo}</td>
+                <td className="px-4 break-words">{r.items.map((i) => i.itemName).join(', ')}</td>
                 <td className="px-4"><span className={`px-3 py-1 rounded-full text-xs font-medium ${BADGE[r.status]}`}>{r.status}</span></td>
                 <td className="px-4">
                   <button aria-label={`Actions for ${r.docNo}`} className="px-3 text-xl font-bold text-gray-600 rounded-md hover:bg-gray-100"
                     onClick={(e) => {
                       const box = e.currentTarget.getBoundingClientRect();
-                      setMenu({ row: r, top: Math.min(box.bottom + 4, window.innerHeight - 220), left: box.right - 170 });
+                      setMenu({ row: r, top: Math.min(box.bottom + 4, window.innerHeight - 260), left: box.right - 170 });
                     }}>⋮</button>
                 </td>
               </tr>
@@ -223,14 +213,14 @@ export default function MaterialIssueSlip() {
         </table>
         <div className="flex flex-wrap justify-between items-center gap-3 px-4 py-3 text-xs text-gray-500">
           <span>Total: {list.total} record(s)</span>
-          <span className="flex items-center gap-3">
-            <select className="border border-gray-300 rounded-lg px-2 py-2" aria-label="Rows per page" value={query.limit}
+          <span className="flex flex-wrap items-center gap-3">
+            <select className={`${input} !w-auto`} aria-label="Records per page" value={query.limit}
               onChange={(e) => setQuery({ ...query, limit: Number(e.target.value), page: 1 })}>
-              {[10, 25, 50].map((n) => <option key={n} value={n}>{n} per page</option>)}
+              {PAGE_SIZES.map((n) => <option key={n} value={n}>{n} per page</option>)}
             </select>
             <span>Page {query.page} of {list.totalPages}</span>
-            <button className={plain} disabled={query.page <= 1} onClick={() => setQuery({ ...query, page: query.page - 1 })}>Previous</button>
-            <button className={plain} disabled={query.page >= list.totalPages} onClick={() => setQuery({ ...query, page: query.page + 1 })}>Next</button>
+            <button className={plain} disabled={loading || query.page <= 1} onClick={() => setQuery({ ...query, page: query.page - 1 })}>Previous</button>
+            <button className={plain} disabled={loading || query.page >= list.totalPages} onClick={() => setQuery({ ...query, page: query.page + 1 })}>Next</button>
           </span>
         </div>
       </div>
@@ -260,10 +250,7 @@ export default function MaterialIssueSlip() {
           {view.items.map((i) => (
             <div key={i.itemName} className="flex justify-between py-2 border-b border-gray-100 text-sm"><span>{i.itemName}</span><span>{i.qty}</span></div>
           ))}
-          <div className="flex justify-end gap-3 mt-5">
-            <button className={plain} onClick={() => setView(null)}>Close</button>
-            <button className={primary} onClick={() => printIssueSlip(view)}>Print</button>
-          </div>
+          <div className="flex justify-end gap-3 mt-5"><button className={plain} onClick={() => setView(null)}>Close</button><button className={primary} onClick={() => printIssueSlip(view)}>Print</button></div>
         </Dialog>
       )}
 
@@ -295,6 +282,7 @@ export default function MaterialIssueSlip() {
               <Field label="Material requisition *">
                 <select required className={input} value={form.sourceId || ''} onChange={(e) => pickRequisition(e.target.value)}>
                   <option value="">Select</option>
+                  {form.sourceId && !reqn && <option value={form.sourceId}>{form.sourceNo}</option>}
                   {options.requisitions.map((r) => <option key={r._id} value={r._id}>{r.docNo}{r.salesOrderNo ? ` - ${r.salesOrderNo}` : ''}</option>)}
                 </select>
               </Field>

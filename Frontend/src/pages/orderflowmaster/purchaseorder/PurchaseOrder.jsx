@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useCallback } from 'react';
+﻿import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import BASE_URL from '../../../config/Config';
@@ -8,14 +8,19 @@ const api = async (path = '', method = 'GET', data, params) =>
   (await axios({ url: API + path, method, data, params, headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } })).data;
 const msg = (e) => e.response?.data?.message || e.message;
 const day = (d) => (d ? String(d).slice(0, 10) : '');
+const amount = (i) => i.qty * i.rate * (1 + i.taxPercent / 100);
 
 const NEXT = { Draft: ['Confirmed', 'Cancelled'], Confirmed: ['Cancelled'], Cancelled: [] };
 const BADGE = { Draft: 'bg-yellow-100 text-yellow-700', Confirmed: 'bg-blue-100 text-blue-700', Cancelled: 'bg-red-100 text-red-700' };
-const input = 'w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-[#0A5C60]';
+const input = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:border-[#0A5C60]';
 const primary = 'bg-[#063C3F] text-white rounded-lg text-sm font-semibold px-5 py-2.5 hover:bg-[#0A5C60] disabled:opacity-50';
 const plain = 'border border-gray-300 rounded-lg text-sm px-4 py-2 text-gray-600 hover:bg-gray-50 disabled:opacity-40';
-const item = 'block w-full text-left px-3 py-2 text-sm rounded hover:bg-gray-100 disabled:opacity-40';
+const item = 'block w-full text-left px-3 py-2 text-sm rounded hover:bg-gray-100 disabled:opacity-40 disabled:hover:bg-transparent';
 const font = { fontFamily: 'Roboto, Helvetica, Arial, sans-serif' };
+
+const PAGE_SIZES = [5, 10, 25, 50];
+// Table columns and their widths (total 100%)
+const COLUMNS = [['PO No', '10%'], ['Date', '11%'], ['Requisition', '12%'], ['Supplier', '22%'], ['Delivery Date', '13%'], ['Total', '11%'], ['Status', '12%'], ['Actions', '9%']];
 
 const Field = ({ label, children }) => (
   <label className="block text-sm font-medium text-gray-700"><span className="block mb-1">{label}</span>{children}</label>
@@ -31,8 +36,43 @@ const Dialog = ({ title, wide, children }) => createPortal(
   document.body
 );
 
+// Saved text goes into the print page, so escape it
+const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// Prints one purchase order from a hidden frame, so popup blockers do not stop it
+const printOrder = (po, units) => {
+  const sub = po.items.reduce((t, i) => t + i.qty * i.rate, 0);
+  const info = [['PO No', po.docNo], ['Date', day(po.date)], ['Delivery date', day(po.deliveryDate)], ['Requisition', po.sourceNo],
+    ['Sales order', po.salesOrderNo], ['Supplier', po.supplierName], ['Address', po.supplierAddress], ['Status', po.status], ['Remarks', po.remarks]];
+  const html = `<!doctype html><html><head><title>${esc(po.docNo)}</title><style>
+    body{font-family:Arial,sans-serif;font-size:13px;margin:24px;color:#151C26}
+    h1{font-size:20px;margin:0}h2{font-size:16px;margin:4px 0 16px}
+    table{width:100%;border-collapse:collapse;margin-bottom:16px}
+    td,th{border:1px solid #999;padding:6px 8px;text-align:left}
+    .n{text-align:right}</style></head><body>
+    <h1>Suyash Enterprises</h1><h2>Purchase Order</h2>
+    <table>${info.map(([k, v]) => `<tr><th style="width:28%">${k}</th><td>${esc(v || '-')}</td></tr>`).join('')}</table>
+    <table><tr><th>Raw material</th><th>Quantity</th><th>Unit</th><th>Rate</th><th>Tax %</th><th class="n">Amount</th></tr>
+    ${po.items.map((i) => `<tr><td>${esc(i.itemName)}</td><td>${i.qty}</td><td>${esc(units?.[i.itemId] || '-')}</td><td>${i.rate}</td><td>${i.taxPercent}</td><td class="n">${amount(i).toFixed(2)}</td></tr>`).join('')}
+    </table>
+    <p class="n">Sub total: ${sub.toFixed(2)}<br>Tax: ${(po.total - sub).toFixed(2)}<br><b>Grand total: ${po.total.toFixed(2)}</b></p>
+    <p style="margin-top:60px" class="n">Authorised signature</p></body></html>`;
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  frame.onload = () => {
+    frame.contentWindow.onafterprint = () => frame.remove();
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
+  };
+  frame.srcdoc = html;
+  document.body.appendChild(frame);
+};
+
 export default function PurchaseOrder() {
-  const [query, setQuery] = useState({ search: '', status: '', page: 1 });
+  const [query, setQuery] = useState({ search: '', status: '', page: 1, limit: PAGE_SIZES[0] });
+  const [searchText, setSearchText] = useState('');
+  const [loading, setLoading] = useState(true);
+  const latest = useRef(0);
   const [list, setList] = useState({ data: [], total: 0, totalPages: 1 });
   const [options, setOptions] = useState({ requisitions: [], suppliers: [], taxes: [], units: {} });
   const [form, setForm] = useState(null);
@@ -43,14 +83,34 @@ export default function PurchaseOrder() {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    try { setList(await api('', 'GET', undefined, query)); } catch (e) { setError(msg(e)); }
+    const request = ++latest.current;
+    setLoading(true);
+    try {
+      const res = await api('', 'GET', undefined, query);
+      if (request !== latest.current) return; // a newer search or page is already loading
+      setList(res);
+      if (res.page && res.page !== query.page) setQuery((q) => ({ ...q, page: res.page }));
+    } catch (e) {
+      if (request === latest.current) setError(msg(e));
+    }
+    if (request === latest.current) setLoading(false);
   }, [query]);
   useEffect(() => { load(); }, [load]);
+
+  // Search the server only after typing stops
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const search = searchText.trim();
+      setQuery((q) => (q.search === search ? q : { ...q, search, page: 1 }));
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [searchText]);
 
   const open = async (row) => {
     setError('');
     try {
-      setOptions(await api('/lookups'));
+      // poId keeps this order's own quantity available while editing
+      setOptions(await api('/lookups', 'GET', undefined, row ? { poId: row._id } : undefined));
       setForm(row ? { ...row } : { date: new Date().toLocaleDateString('en-CA'), items: [] });
     } catch (e) { setError(msg(e)); }
   };
@@ -82,10 +142,16 @@ export default function PurchaseOrder() {
 
   const pick = (action) => { const { row } = menu; setMenu(null); setError(''); action(row); };
   const remove = (row) => { if (window.confirm(`Delete ${row.docNo}?`)) send(() => api(`/${row._id}`, 'DELETE')); };
-
   const post = (row) => {
-    if (window.confirm(`Post ${row.docNo}? It cannot be edited after posting.`)) send(() => api(`/${row._id}/status`, 'PATCH', { status: 'Confirmed' }));
+    if (window.confirm(`Post ${row.docNo}?`)) send(() => api(`/${row._id}/status`, 'PATCH', { status: 'Confirmed' }));
   };
+  const print = async (row) => {
+    try {
+      const { units } = await api('/lookups');
+      printOrder(row, units);
+    } catch (e) { setError(msg(e)); }
+  };
+  const cannotEdit = (row) => row.status === 'Cancelled' || (row.status === 'Confirmed' && row.locked);
 
   const supplier = options.suppliers.find((s) => s._id === form?.supplierId);
   const total = (form?.items || []).reduce((t, r) => t + r.qty * r.rate * (1 + r.taxPercent / 100), 0);
@@ -103,7 +169,7 @@ export default function PurchaseOrder() {
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6 flex flex-wrap gap-4">
         <input className={`${input} flex-1 min-w-[240px] max-w-xl`} placeholder="Search by PO no., PR no. or supplier..."
-          value={query.search} onChange={(e) => setQuery({ ...query, search: e.target.value, page: 1 })} />
+          value={searchText} onChange={(e) => setSearchText(e.target.value)} />
         <select className={`${input} !w-auto`} aria-label="Filter by status" value={query.status}
           onChange={(e) => setQuery({ ...query, status: e.target.value, page: 1 })}>
           <option value="">All Status</option>
@@ -115,18 +181,19 @@ export default function PurchaseOrder() {
       {!form && !statusBox && alert}
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
-        <table className="w-full text-sm text-left">
+        <table className="w-full min-w-[980px] table-fixed text-sm text-left">
+          <colgroup>{COLUMNS.map(([h, width]) => <col key={h} style={{ width }} />)}</colgroup>
           <thead className="bg-[#063C3F] text-white">
-            <tr>{['PO No', 'Date', 'Requisition', 'Supplier', 'Delivery Date', 'Total', 'Status', 'Actions'].map((h) => <th key={h} className="px-4 py-4">{h}</th>)}</tr>
+            <tr>{COLUMNS.map(([h]) => <th key={h} className="px-4 py-4">{h}</th>)}</tr>
           </thead>
           <tbody>
-            {list.data.length === 0 && <tr><td colSpan={8} className="p-10 text-center text-gray-400">No records found</td></tr>}
+            {list.data.length === 0 && <tr><td colSpan={COLUMNS.length} className="p-10 text-center text-gray-400">{loading ? 'Loading...' : 'No records found'}</td></tr>}
             {list.data.map((r) => (
               <tr key={r._id} className="border-b border-gray-200 hover:bg-gray-50">
                 <td className="px-4 py-4 font-bold">{r.docNo}</td>
                 <td className="px-4">{day(r.date)}</td>
                 <td className="px-4">{r.sourceNo}</td>
-                <td className="px-4">{r.supplierName}</td>
+                <td className="px-4 break-words">{r.supplierName}</td>
                 <td className="px-4">{day(r.deliveryDate)}</td>
                 <td className="px-4">{(r.total || 0).toFixed(2)}</td>
                 <td className="px-4"><span className={`px-3 py-1 rounded-full text-xs font-medium ${BADGE[r.status]}`}>{r.status}</span></td>
@@ -134,18 +201,23 @@ export default function PurchaseOrder() {
                   <button aria-label={`Actions for ${r.docNo}`} className="px-3 text-xl font-bold text-gray-600 rounded-md hover:bg-gray-100"
                     onClick={(e) => {
                       const box = e.currentTarget.getBoundingClientRect();
-                      setMenu({ row: r, top: Math.min(box.bottom + 4, window.innerHeight - 220), left: box.right - 170 });
+                      setMenu({ row: r, top: Math.min(box.bottom + 4, window.innerHeight - 260), left: box.right - 170 });
                     }}>⋮</button>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-        <div className="flex justify-between items-center px-4 py-3 text-xs text-gray-500">
+        <div className="flex flex-wrap justify-between items-center gap-3 px-4 py-3 text-xs text-gray-500">
           <span>Total: {list.total} record(s)</span>
-          <span className="space-x-3">
-            <button className={plain} disabled={query.page <= 1} onClick={() => setQuery({ ...query, page: query.page - 1 })}>Previous</button>
-            <button className={plain} disabled={query.page >= list.totalPages} onClick={() => setQuery({ ...query, page: query.page + 1 })}>Next</button>
+          <span className="flex flex-wrap items-center gap-3">
+            <select className={`${input} !w-auto`} aria-label="Records per page" value={query.limit}
+              onChange={(e) => setQuery({ ...query, limit: Number(e.target.value), page: 1 })}>
+              {PAGE_SIZES.map((n) => <option key={n} value={n}>{n} per page</option>)}
+            </select>
+            <span>Page {query.page} of {list.totalPages}</span>
+            <button className={plain} disabled={loading || query.page <= 1} onClick={() => setQuery({ ...query, page: query.page - 1 })}>Previous</button>
+            <button className={plain} disabled={loading || query.page >= list.totalPages} onClick={() => setQuery({ ...query, page: query.page + 1 })}>Next</button>
           </span>
         </div>
       </div>
@@ -155,9 +227,12 @@ export default function PurchaseOrder() {
           <div className="fixed inset-0 z-[1500]" onClick={() => setMenu(null)} onWheel={() => setMenu(null)} />
           <div className="fixed z-[1501] w-[170px] p-1.5 bg-white border border-gray-200 rounded-xl shadow-lg" style={{ top: menu.top, left: menu.left }}>
             <button className={item} onClick={() => pick(setView)}>View Details</button>
-            <button className={item} disabled={menu.row.status !== 'Draft'} onClick={() => pick(open)}>Edit</button>
+            <button className={item} disabled={cannotEdit(menu.row)}
+              title={menu.row.status === 'Confirmed' && menu.row.locked ? 'A receipt exists for this order' : undefined}
+              onClick={() => pick(open)}>Edit</button>
             <button className={item} disabled={menu.row.status !== 'Draft'} onClick={() => pick(post)}>Post</button>
             <button className={item} disabled={!NEXT[menu.row.status].length} onClick={() => pick((row) => setStatusBox({ row, status: '' }))}>Update Status</button>
+            <button className={item} onClick={() => pick(print)}>Print</button>
             <button className={`${item} text-red-700`} disabled={menu.row.status === 'Confirmed'} onClick={() => pick(remove)}>Delete</button>
           </div>
         </>,
@@ -174,7 +249,7 @@ export default function PurchaseOrder() {
           ))}
           <h3 className="font-bold mt-5 mb-2">Materials</h3>
           {view.items.map((i, n) => (
-            <div key={n} className="flex justify-between py-2 border-b border-gray-100 text-sm"><span>{i.itemName}</span><span>{i.qty} x {i.rate} + {i.taxPercent}% tax = {(i.qty * i.rate * (1 + i.taxPercent / 100)).toFixed(2)}</span></div>
+            <div key={n} className="flex justify-between py-2 border-b border-gray-100 text-sm"><span>{i.itemName}</span><span>{i.qty} x {i.rate} + {i.taxPercent}% tax = {amount(i).toFixed(2)}</span></div>
           ))}
           <div className="flex justify-end mt-5"><button className={plain} onClick={() => setView(null)}>Close</button></div>
         </Dialog>
@@ -216,18 +291,19 @@ export default function PurchaseOrder() {
               <Field label="Supplier *">
                 <select required className={input} value={form.supplierId || ''} onChange={(e) => set({ supplierId: e.target.value })}>
                   <option value="">Select</option>
+                  {form.supplierId && !supplier && <option value={form.supplierId}>{form.supplierName}</option>}
                   {options.suppliers.map((x) => <option key={x._id} value={x._id}>{x.name}</option>)}
                 </select>
               </Field>
-              <Field label="Supplier address"><input readOnly className={input} value={supplier?.address || ''} /></Field>
+              <Field label="Supplier address"><input readOnly className={input} value={supplier?.address || (form.supplierId ? form.supplierAddress : '') || ''} /></Field>
             </div>
 
             <div className="flex gap-3 text-sm text-gray-500 mt-5 mb-1"><span className="flex-1">Raw material</span><span className="w-24">Quantity</span><span className="w-24">Rate</span><span className="w-12">Unit</span><span className="w-24">Tax %</span><span className="w-5" /></div>
             {form.items.map((r, n) => (
               <div key={n} className="flex gap-3 items-center mb-2">
                 <span className="flex-1 text-sm">{r.itemName}</span>
-                {[['qty', 'w-24', 0.001], ['rate', 'w-24', 0]].map(([key, width, min]) => (
-                  <input key={key} type="number" required min={min} step="any" aria-label={key} className={`${input} !${width}`} value={r[key]} onChange={(e) => setItem(n, { [key]: e.target.value })} />
+                {[['qty', '!w-24', 0.001], ['rate', '!w-24', 0]].map(([key, width, min]) => (
+                  <input key={key} type="number" required min={min} step="any" aria-label={key} className={`${input} ${width}`} value={r[key]} onChange={(e) => setItem(n, { [key]: e.target.value })} />
                 ))}
                 <span className="w-12 text-sm text-gray-500">{options.units?.[r.itemId] || '-'}</span>
                 <select required aria-label="Tax %" className={`${input} !w-24`} value={r.taxPercent} onChange={(e) => setItem(n, { taxPercent: e.target.value })}>
@@ -244,8 +320,11 @@ export default function PurchaseOrder() {
 
             <div className="flex justify-end gap-3 mt-5">
               <button type="button" className={plain} onClick={close}>Close</button>
-              <button type="submit" value="Draft" disabled={busy} className={plain}>Save as draft</button>
-              <button type="submit" value="Confirmed" disabled={busy} className={primary}>Post</button>
+              {form.status !== 'Confirmed' && <>
+                <button type="submit" value="Draft" disabled={busy} className={plain}>Save as draft</button>
+                <button type="submit" value="Confirmed" disabled={busy} className={primary}>Post</button>
+              </>}
+              {form.status === 'Confirmed' && <button type="submit" value="Confirmed" disabled={busy} className={primary}>Save changes</button>}
             </div>
           </form>
         </Dialog>
