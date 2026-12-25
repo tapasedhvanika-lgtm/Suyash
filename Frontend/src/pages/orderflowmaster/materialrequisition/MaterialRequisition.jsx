@@ -9,8 +9,9 @@ const api = async (path = '', method = 'GET', data, params) =>
 const msg = (e) => e.response?.data?.message || e.message;
 const day = (d) => (d ? String(d).slice(0, 10) : '');
 
-const NEXT = { Draft: ['Approved', 'Cancelled'], Approved: ['Partly Issued', 'Issued', 'Cancelled'], 'Partly Issued': ['Issued', 'Cancelled'] };
-const STATUSES = ['Draft', 'Approved', 'Partly Issued', 'Issued', 'Cancelled'];
+// 'Partly Issued' stays as a key so that an old record with that status can still be updated
+const NEXT = { Draft: ['Approved', 'Cancelled'], Approved: ['Issued', 'Cancelled'], 'Partly Issued': ['Issued', 'Cancelled'] };
+const STATUSES = ['Draft', 'Approved', 'Issued', 'Cancelled'];
 const BADGE = { Draft: 'bg-yellow-100 text-yellow-700', Approved: 'bg-blue-100 text-blue-700', 'Partly Issued': 'bg-orange-100 text-orange-700', Issued: 'bg-green-100 text-green-700', Cancelled: 'bg-red-100 text-red-700' };
 const input = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:border-[#0A5C60]';
 const primary = 'bg-[#063C3F] text-white rounded-lg text-sm font-semibold px-5 py-2.5 hover:bg-[#0A5C60] disabled:opacity-50';
