@@ -1,8 +1,8 @@
 const mongoose = require('mongoose');
 const ConvertToFG = require('../../models/OrderFlow/ConvertToFG');
 const MaterialIn = require('../../models/OrderFlow/MaterialIn');
+const Product = require('../../models/OrderFlow/Product');
 require('../../models/OrderFlow/Goods');
-require('../../models/OrderFlow/Product');
 
 const Counter =
   mongoose.models.FgCounter ||
@@ -30,6 +30,8 @@ async function check(data) {
   if (!inward || inward.status !== 'Posted') throw fail('Select a posted Material In');
   const item = inward.items.find((i) => String(i.goods) === String(data.goods));
   if (!item) throw fail('Item is not part of this Material In');
+  const product = await Product.findById(data.product).lean();
+  if (!product || product.category !== 'FG') throw fail('Select a FG product');
   if (!(Number(data.qty) > 0)) throw fail('Quantity must be more than 0');
   const available = availableOf(inward._id, item, await convertedQty());
   if (Number(data.qty) > available + 1e-6) throw fail(`Only ${Math.max(available, 0)} is available to convert`);

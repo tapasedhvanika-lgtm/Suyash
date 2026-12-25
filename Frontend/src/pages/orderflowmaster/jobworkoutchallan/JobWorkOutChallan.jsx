@@ -28,6 +28,69 @@ const uomOf = (u) =>
   u?.code || u?.symbol || u?.shortName || u?.unitCode || u?.name || '';
 const goodsName = (g) => nameOf(g?.product) || nameOf(g) || g?.goodsNo || '-';
 
+const formatDate = (d) => (d ? new Date(d).toLocaleDateString('en-GB') : '-');
+const escapeHtml = (v) =>
+  String(v ?? '').replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Challan ko nayi window mein print karo
+const printChallan = (row) => {
+  const win = window.open('', '_blank', 'width=900,height=700');
+  if (!win) return alert('Allow pop-ups to print the challan');
+
+  const lines = (row.items || []).map((i, n) => `
+    <tr>
+      <td>${n + 1}</td>
+      <td>${escapeHtml(i.goods?.goodsNo)}</td>
+      <td>${escapeHtml(goodsName(i.goods))}</td>
+      <td class="right">${escapeHtml(i.qty)}</td>
+      <td>${escapeHtml(uomOf(i.goods?.uom))}</td>
+    </tr>`).join('');
+
+  const info = [
+    ['Challan No', row.challanNo],
+    ['Date', formatDate(row.date)],
+    ['Job Worker', nameOf(row.jobWorker) || '-'],
+    ['Process', nameOf(row.processType) || '-'],
+    ['Vehicle No', row.vehicleNo || '-'],
+    ['Expected Return', formatDate(row.expectedReturnDate)]
+  ].map(([label, value]) => `<div><b>${label}:</b> ${escapeHtml(value)}</div>`).join('');
+
+  win.document.write(`<!DOCTYPE html>
+    <html>
+    <head>
+      <title>${escapeHtml(row.challanNo)}</title>
+      <style>
+        body { font-family: Arial, sans-serif; margin: 32px; font-size: 13px; color: #000; }
+        h1, h2 { text-align: center; margin: 0 0 4px; }
+        h2 { font-size: 15px; border-bottom: 2px solid #000; padding-bottom: 12px; }
+        .info { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { border: 1px solid #000; padding: 6px 8px; text-align: left; }
+        .right { text-align: right; }
+        .sign { display: flex; justify-content: space-between; margin-top: 80px; }
+        .sign div { width: 28%; border-top: 1px solid #000; text-align: center; padding-top: 6px; }
+      </style>
+    </head>
+    <body>
+      <h1>Suyash Enterprises</h1>
+      <h2>Delivery Challan - Job Work Out</h2>
+      <div class="info">${info}</div>
+      <table>
+        <thead>
+          <tr><th>Sr</th><th>Goods No</th><th>Item</th><th class="right">Qty</th><th>Unit</th></tr>
+        </thead>
+        <tbody>${lines}</tbody>
+      </table>
+      <p><b>Remarks:</b> ${escapeHtml(row.remarks || '-')}</p>
+      <div class="sign"><div>Prepared By</div><div>Received By</div><div>Authorised By</div></div>
+    </body>
+    </html>`);
+  win.document.close();
+  win.focus();
+  win.print();
+};
+
 const Field = ({ label, children }) => (
   <label className="block text-sm font-medium text-gray-700">
     <span className="block mb-1.5">{label}</span>
@@ -69,7 +132,6 @@ const JobWorkOutChallan = () => {
   const fetchData = async () => {
     try {
       const res = await axios.get(url, { ...config, params: { page, limit, search, status } });
-      console.log('JWO list:', res.data.data); // debug ke baad hata dena
       setRows(res.data.data || []);
       setTotal(res.data.total || 0);
     } catch (err) {
@@ -188,9 +250,15 @@ const JobWorkOutChallan = () => {
                       {row.status === 'Draft' && (
                         <>
                           <button className={menuItem} onClick={() => openModal(row)}>Edit</button>
-                          <button className={`${menuItem} text-red-600`} onClick={() => runAction(row._id, 'cancel', 'Cancel this challan?')}>Cancel</button>
                           <button className={menuItem} onClick={() => runAction(row._id, 'post', 'Post this challan?')}>Post</button>
+                          <button className={`${menuItem} text-red-600`} onClick={() => runAction(row._id, 'cancel', 'Cancel this challan?')}>Cancel</button>
                         </>
+                      )}
+                      {row.status === 'Posted' && (
+                        <button className={menuItem} onClick={() => { setOpenActionId(null); printChallan(row); }}>Print</button>
+                      )}
+                      {row.status === 'Posted' && !row.linked && (
+                        <button className={`${menuItem} text-red-600`} onClick={() => runAction(row._id, 'cancel', 'Cancel this challan?')}>Cancel</button>
                       )}
                     </div>
                   )}

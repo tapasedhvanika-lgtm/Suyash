@@ -300,6 +300,9 @@ const Goods = () => {
                             <button onClick={() => handleAction(row._id, 'cancel')} className={`${menuItem} text-red-600`}>Cancel</button>
                           </>
                         )}
+                        {row.status === 'Posted' && !row.linked && (
+                          <button onClick={() => handleAction(row._id, 'cancel')} className={`${menuItem} text-red-600`}>Cancel</button>
+                        )}
                       </div>
                     )}
                   </td>

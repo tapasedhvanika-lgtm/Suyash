@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const Goods = require('../../models/OrderFlow/Goods');
 const MaterialIssue = require('../../models/OrderFlow/MaterialIssue');
 const Product = require('../../models/OrderFlow/Product');
+const JobWorkOut = require('../../models/OrderFlow/JobWorkOut');
 
 const Counter =
   mongoose.models.GoodsCounter ||
@@ -118,7 +119,19 @@ exports.list = wrap(async (req, res) => {
       .limit(limit),
     Goods.countDocuments(filter)
   ]);
-  res.json({ success: true, data, total });
+
+  // Kaunsi Goods kisi Job Work challan mein use ho chuki hai
+  const challans = await JobWorkOut.find({
+    status: { $ne: 'Cancelled' },
+    'items.goods': { $in: data.map((d) => d._id) }
+  }).lean();
+  const linked = new Set(challans.flatMap((c) => c.items.map((i) => String(i.goods))));
+
+  res.json({
+    success: true,
+    data: data.map((d) => ({ ...d.toObject(), linked: linked.has(String(d._id)) })),
+    total
+  });
 });
 
 exports.create = wrap(async (req, res) => {
@@ -163,7 +176,13 @@ exports.post = wrap(async (req, res) => {
 exports.cancel = wrap(async (req, res) => {
   const doc = await Goods.findById(req.params.id);
   if (!doc) throw fail('Goods entry not found', 404);
-  if (doc.status !== 'Draft') throw fail('Only Draft entry can be cancelled', 409);
+  if (doc.status === 'Cancelled') throw fail('Entry is already cancelled', 409);
+
+  const challan = await JobWorkOut.findOne({
+    status: { $ne: 'Cancelled' },
+    'items.goods': doc._id
+  }).lean();
+  if (challan) throw fail(`Used in ${challan.challanNo}, cannot cancel`, 409);
 
   doc.set({ status: 'Cancelled', updatedBy: req.user?._id });
   await doc.save();

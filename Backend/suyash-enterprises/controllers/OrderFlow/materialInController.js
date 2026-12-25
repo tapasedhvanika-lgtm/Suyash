@@ -123,7 +123,20 @@ exports.list = wrap(async (req, res) => {
       .limit(limit),
     MaterialIn.countDocuments(filter)
   ]);
-  res.json({ success: true, data, total });
+
+  // Kis Material In ka Convert to FG ban chuka hai
+  const ConvertToFG = require('../../models/OrderFlow/ConvertToFG');
+  const converts = await ConvertToFG.find({
+    status: { $ne: 'Cancelled' },
+    materialIn: { $in: data.map((d) => d._id) }
+  }).lean();
+  const linked = new Set(converts.map((c) => String(c.materialIn)));
+
+  res.json({
+    success: true,
+    data: data.map((d) => ({ ...d.toObject(), linked: linked.has(String(d._id)) })),
+    total
+  });
 });
 
 exports.create = wrap(async (req, res) => {
@@ -171,7 +184,7 @@ exports.cancel = wrap(async (req, res) => {
   const doc = await findDoc(req.params.id);
   if (doc.status === 'Cancelled') throw fail('Already cancelled', 409);
   const ConvertToFG = require('../../models/OrderFlow/ConvertToFG');
-  if (await ConvertToFG.exists({ materialIn: doc._id, status: 'Posted' })) {
+  if (await ConvertToFG.exists({ materialIn: doc._id, status: { $ne: 'Cancelled' } })) {
     throw fail('Cancel its Convert to FG entry first', 409);
   }
   doc.status = 'Cancelled';

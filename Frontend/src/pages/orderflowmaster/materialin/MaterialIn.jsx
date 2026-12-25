@@ -21,17 +21,19 @@ const STATUS_CLASS = { Draft: 'bg-yellow-100 text-yellow-700', Posted: 'bg-green
 
 const printDoc = (row) => {
   const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-  const lines = row.items.map((i) => `<tr><td>${esc(itemName(i.goods))}</td>${QTY.map(([k]) => `<td>${i[k]}</td>`).join('')}</tr>`).join('');
+  const lines = row.items.map((i) => `<tr><td>${esc(itemName(i.goods))}</td>${QTY.map(([k]) => `<td>${esc(i[k])}</td>`).join('')}<td>${esc(i.goods?.uom?.name)}</td></tr>`).join('');
   const w = window.open('', '_blank');
   if (!w) return alert('Allow pop-ups to print');
   w.document.write(`<title>${esc(row.inwardNo)}</title>
-    <style>body{font-family:Arial;padding:24px}table{width:100%;border-collapse:collapse}td,th{border:1px solid #444;padding:6px;text-align:left}</style>
+    <style>body{font-family:Arial;padding:24px}h2{text-align:center}table{width:100%;border-collapse:collapse}td,th{border:1px solid #444;padding:6px;text-align:left}.sign{display:flex;justify-content:space-between;margin-top:80px}.sign div{width:28%;border-top:1px solid #000;text-align:center;padding-top:6px}</style>
     <h2>Suyash Enterprises - Material In</h2>
     <p>No: ${esc(row.inwardNo)} | Date: ${show(row.date)} | Status: ${esc(row.status)}</p>
     <p>Challan: ${esc(row.jobWorkOut?.challanNo)} | Job Worker: ${esc(row.jobWorkOut?.jobWorker?.name)}</p>
-    <table><tr><th>Item</th>${QTY.map(([, l]) => `<th>${l}</th>`).join('')}</tr>${lines}</table>
-    <p>Remarks: ${esc(row.remarks)}</p><br><p>Received by: ____________</p>`);
+    <table><tr><th>Item</th>${QTY.map(([, l]) => `<th>${l}</th>`).join('')}<th>Unit</th></tr>${lines}</table>
+    <p>Remarks: ${esc(row.remarks || '-')}</p>
+    <div class="sign"><div>Received By</div><div>Checked By</div><div>Authorised By</div></div>`);
   w.document.close();
+  w.focus();
   w.print();
 };
 
@@ -178,14 +180,18 @@ const MaterialIn = () => {
                   {openActionId === row._id && (
                     <div className="absolute right-4 top-12 w-40 bg-white rounded-lg shadow-lg border border-gray-200 z-50 py-1">
                       <button className={menuItem} onClick={() => openModal(row, true)}>View Details</button>
-                      <button className={menuItem} onClick={() => { setOpenActionId(null); printDoc(row); }}>Print</button>
+                      {row.status === 'Posted' && (
+                        <button className={menuItem} onClick={() => { setOpenActionId(null); printDoc(row); }}>Print</button>
+                      )}
                       {row.status === 'Draft' && (
                         <>
                           <button className={menuItem} onClick={() => openModal(row)}>Edit</button>
                           <button className={menuItem} onClick={() => action(row._id, 'post')}>Post</button>
                         </>
                       )}
-                      {row.status !== 'Cancelled' && <button className={`${menuItem} text-red-600`} onClick={() => action(row._id, 'cancel')}>Cancel</button>}
+                      {row.status !== 'Cancelled' && !row.linked && (
+                        <button className={`${menuItem} text-red-600`} onClick={() => action(row._id, 'cancel')}>Cancel</button>
+                      )}
                     </div>
                   )}
                 </td>

@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const JobWorkOut = require('../../models/OrderFlow/JobWorkOut');
+const MaterialIn = require('../../models/OrderFlow/MaterialIn');
 const Goods = require('../../models/OrderFlow/Goods');
 const Supplier = require('../../models/OrderFlow/Supplier');
 const ProcessType = require('../../models/OrderFlow/ProcessType'); // OrderFlowProcessType
@@ -82,7 +83,19 @@ exports.list = wrap(async (req, res) => {
       .limit(limit),
     JobWorkOut.countDocuments(filter)
   ]);
-  res.json({ success: true, data, total });
+
+  // Kis challan ka Material In ban chuka hai
+  const inwards = await MaterialIn.find({
+    status: { $ne: 'Cancelled' },
+    jobWorkOut: { $in: data.map((d) => d._id) }
+  }).lean();
+  const linked = new Set(inwards.map((m) => String(m.jobWorkOut)));
+
+  res.json({
+    success: true,
+    data: data.map((d) => ({ ...d.toObject(), linked: linked.has(String(d._id)) })),
+    total
+  });
 });
 
 exports.create = wrap(async (req, res) => {
@@ -126,7 +139,14 @@ exports.post = wrap(async (req, res) => {
 exports.cancel = wrap(async (req, res) => {
   const doc = await JobWorkOut.findById(req.params.id);
   if (!doc) throw fail('Challan not found', 404);
-  if (doc.status !== 'Draft') throw fail('Only Draft challan can be cancelled', 409);
+  if (doc.status === 'Cancelled') throw fail('Challan is already cancelled', 409);
+
+  const inward = await MaterialIn.findOne({
+    jobWorkOut: doc._id,
+    status: { $ne: 'Cancelled' }
+  }).lean();
+  if (inward) throw fail(`Used in ${inward.inwardNo}, cannot cancel`, 409);
+
   doc.set({ status: 'Cancelled', updatedBy: req.user?._id });
   await doc.save();
   res.json({ success: true, data: doc });

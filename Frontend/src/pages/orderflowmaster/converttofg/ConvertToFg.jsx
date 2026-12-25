@@ -56,7 +56,7 @@ const ConvertToFG = () => {
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(5);
-  const [refs, setRefs] = useState({ materialIns: [], products: [], goods: [] });
+  const [refs, setRefs] = useState({ eligible: [], products: [] });
   const [form, setForm] = useState(EMPTY_FORM);
   const [showModal, setShowModal] = useState(false);
   const [editId, setEditId] = useState(null);
@@ -101,13 +101,9 @@ const ConvertToFG = () => {
   const fetchRefs = async () => {
     const [eligible, products] = await Promise.all([
       getList('convert-to-fg/eligible'),
-      getList('product', { limit: 500 })
+      getList('product', { limit: 500, category: 'FG' })
     ]);
-    const materialIns = [...new Map(
-      eligible.map((e) => [e.materialIn, { _id: e.materialIn, inwardNo: e.inwardNo }])
-    ).values()];
-    const goods = [...new Map(eligible.map((e) => [e.goods._id, e.goods])).values()];
-    setRefs({ materialIns, products, goods });
+    setRefs({ eligible, products });
   };
 
   useEffect(() => { fetchData(); }, [page, limit, search, status]);
@@ -158,19 +154,24 @@ const ConvertToFG = () => {
 
   const menuItem = 'w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50';
 
-  const materialInOptions = [...refs.materialIns];
-  if (form.materialIn && !materialInOptions.some((m) => m._id === form.materialIn)) {
-    const current = rows.find((r) => r._id === editId)?.materialIn;
-    if (current) materialInOptions.unshift(current);
-  }
-
-  const goodsOptions = [...refs.goods];
-  if (form.goods && !goodsOptions.some((g) => g._id === form.goods)) {
-    const current = rows.find((r) => r._id === editId)?.goods;
-    if (current) goodsOptions.unshift(current);
-  }
-
   const currentRow = rows.find((r) => r._id === editId) || {};
+
+  const materialInOptions = [...new Map(
+    refs.eligible.map((e) => [e.materialIn, { _id: e.materialIn, inwardNo: e.inwardNo }])
+  ).values()];
+  if (form.materialIn && !materialInOptions.some((m) => m._id === form.materialIn) && currentRow.materialIn) {
+    materialInOptions.unshift(currentRow.materialIn);
+  }
+
+  // Sirf chune hue Material In ke SFG
+  const goodsOptions = refs.eligible
+    .filter((e) => e.materialIn === form.materialIn)
+    .map((e) => ({ ...e.goods, availableQty: e.availableQty }));
+  if (form.goods && form.materialIn === idOf(currentRow.materialIn) &&
+      !goodsOptions.some((g) => g._id === form.goods) && currentRow.goods) {
+    goodsOptions.unshift(currentRow.goods);
+  }
+  const picked = goodsOptions.find((g) => g._id === form.goods);
 
   return (
     <div className="p-6 bg-[#F8FFFC] min-h-screen" style={FONT}>
@@ -217,14 +218,14 @@ const ConvertToFG = () => {
                 <td className="px-4 py-5">
                   <span className={`px-3 py-1 rounded-full text-xs font-medium ${STATUS_CLASS[row.status]}`}>{row.status}</span>
                 </td>
-                <td className="px-4 py-5 relative">
+                <td ref={openActionId === row._id ? actionMenuRef : null} className="px-4 py-5 relative">
                   <button
                     aria-label="Actions"
                     className="px-2 text-xl font-bold text-gray-600 rounded-md hover:bg-gray-100"
                     onClick={() => setOpenActionId(openActionId === row._id ? null : row._id)}
                   >⋮</button>
                   {openActionId === row._id && (
-                    <div ref={actionMenuRef} className="absolute right-4 top-14 w-40 bg-white rounded-lg shadow-lg border border-gray-200 z-50 py-1">
+                    <div className="absolute right-4 top-14 w-40 bg-white rounded-lg shadow-lg border border-gray-200 z-50 py-1">
                       <button className={`${menuItem} text-gray-700`} onClick={() => openModal(row, true)}>View Details</button>
                       {row.status === 'Draft' && (
                         <>
@@ -277,14 +278,6 @@ const ConvertToFG = () => {
                   <DetailRow label="Quantity" value={currentRow.qty} />
                   <DetailRow label="Status" value={currentRow.status} />
                   <DetailRow label="Remarks" value={currentRow.remarks || '-'} />
-
-                  <div className="pt-5 pb-2">
-                    <h3 className="text-base font-bold text-[#151C26] mb-2">Details</h3>
-                    <div className="flex items-center justify-between py-3 border-b border-gray-100 text-sm">
-                      <span className="font-medium text-gray-700">{sfgName(currentRow.goods)}</span>
-                      <span className="text-gray-500">{currentRow.qty} converted to {currentRow.product?.name || 'FG'}</span>
-                    </div>
-                  </div>
                 </div>
                 <div className="flex justify-end px-6 py-4 bg-gray-50 border-t border-gray-200">
                   <button type="button" onClick={() => setShowModal(false)} className="h-[44px] px-6 text-sm border border-gray-300 rounded-lg bg-white text-gray-600 hover:bg-gray-100">Close</button>
@@ -300,7 +293,7 @@ const ConvertToFG = () => {
                         <input type="date" required value={form.date} onChange={(e) => setValue('date', e.target.value)} className={inputClass} />
                       </Field>
                       <Field label="Material In *">
-                        <Select required value={form.materialIn} onChange={(e) => setValue('materialIn', e.target.value)}>
+                        <Select required value={form.materialIn} onChange={(e) => setForm((prev) => ({ ...prev, materialIn: e.target.value, goods: '', qty: '' }))}>
                           <option value="">Select</option>
                           {materialInOptions.map((m) => (
                             <option key={m._id} value={m._id}>{m.inwardNo}</option>
@@ -311,7 +304,9 @@ const ConvertToFG = () => {
                         <Select required value={form.goods} onChange={(e) => setValue('goods', e.target.value)}>
                           <option value="">Select</option>
                           {goodsOptions.map((g) => (
-                            <option key={g._id} value={g._id}>{sfgName(g)}</option>
+                            <option key={g._id} value={g._id}>
+                              {sfgName(g)}{g.availableQty !== undefined ? ` (Available: ${g.availableQty})` : ''}
+                            </option>
                           ))}
                         </Select>
                       </Field>
@@ -330,7 +325,7 @@ const ConvertToFG = () => {
                         </Select>
                       </Field>
                       <Field label="Quantity *">
-                        <input type="number" required min="0.001" step="any" value={form.qty} onChange={(e) => setValue('qty', e.target.value)} className={inputClass} />
+                        <input type="number" required min="0.001" step="any" max={picked?.availableQty} value={form.qty} onChange={(e) => setValue('qty', e.target.value)} className={inputClass} />
                       </Field>
                       <Field label="Remarks">
                         <input value={form.remarks} onChange={(e) => setValue('remarks', e.target.value)} className={inputClass} />
