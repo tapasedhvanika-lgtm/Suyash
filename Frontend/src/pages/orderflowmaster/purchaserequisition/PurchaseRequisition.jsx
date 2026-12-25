@@ -36,6 +36,111 @@ const Dialog = ({ title, wide, children }) => createPortal(
   document.body
 );
 
+const ROOT = `${BASE_URL}/api/order-flow`;
+const auth = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+const saveMsg = (e) => e.response?.data?.message?.replace(/^.*?[Vv]alidation failed: /, '') || e.message;
+const EMPTY = { code: '', name: '', category: '', uom: '', description: '', status: 'Active', stockTracking: true };
+
+// Creates a raw material from inside another form.
+// known = materials already in the list, reload = fetches the fresh list,
+// onCreated(materials, newId) = puts the new material into the form
+function NewMaterial({ known, reload, onCreated }) {
+  const [data, setData] = useState(null);
+  const [units, setUnits] = useState([]);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const open = async () => {
+    setData({ ...EMPTY });
+    setError('');
+    try {
+      const res = await axios.get(`${ROOT}/uom`, { ...auth(), params: { limit: 500, status: 'Active' } });
+      setUnits([...new Set(res.data.data.map((u) => u.name).filter(Boolean))]);
+    } catch (e) { setError(saveMsg(e)); }
+  };
+
+  const change = (key, value) => setData((d) => ({ ...d, [key]: value }));
+
+  const save = async () => {
+    if (saving) return;
+    const clean = { ...data, code: data.code.trim(), name: data.name.trim(), category: data.category.trim(), description: data.description.trim() };
+    if (!/^[A-Z]{2,5}-\d{3,}$/.test(clean.code)) return setError('Code must look like RM-001');
+    if (clean.name.length < 2) return setError('Name needs at least 2 characters');
+    if (clean.category.length < 2) return setError('Category needs at least 2 characters');
+    if (!clean.uom) return setError('Select a unit');
+
+    setSaving(true);
+    setError('');
+    try {
+      await axios.post(`${ROOT}/raw-material`, clean, auth());
+    } catch (e) {
+      setError(saveMsg(e));
+      setSaving(false);
+      return;
+    }
+
+    try {
+      const materials = await reload();
+      const added = materials.find((m) => m.name === clean.name && !known.some((k) => k._id === m._id));
+      // An inactive material cannot be requested, so it is not selected
+      const inactive = clean.status === 'Inactive';
+      onCreated(materials, inactive ? undefined : added?._id);
+      if (inactive) {
+        setData({ ...EMPTY });
+        setError('Material saved as Inactive, so it was not added to the requisition.');
+      } else if (added) setData(null);
+      else setError('Material saved. Please select it from the list.');
+    } catch (e) {
+      setError('Material saved, but the list did not reload. Close the form and open it again.');
+    }
+    setSaving(false);
+  };
+
+  if (!data) return <button type="button" className={plain} onClick={open}>+ New raw material</button>;
+
+  // This sits inside the requisition form, so Enter must not submit that form
+  const onKeyDown = (e) => {
+    if (e.key === 'Enter' && !['BUTTON', 'TEXTAREA'].includes(e.target.tagName)) {
+      e.preventDefault();
+      save();
+    }
+  };
+
+  return (
+    <div className="w-full border border-gray-200 rounded-xl bg-[#F8FFFC] p-4" onKeyDown={onKeyDown}>
+      <h3 className="text-sm font-bold text-[#063C3F] mb-3">New raw material</h3>
+      {error && <p role="alert" className="mb-3 p-2 rounded-lg bg-red-50 text-red-800 text-sm">{error}</p>}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <input autoFocus aria-label="Code" placeholder="Code, e.g. RM-001" maxLength={12} className={input}
+          value={data.code} onChange={(e) => change('code', e.target.value.toUpperCase())} />
+        <input aria-label="Name" placeholder="Name, e.g. MS Rod" maxLength={100} className={input}
+          value={data.name} onChange={(e) => change('name', e.target.value)} />
+        <input aria-label="Category" placeholder="Category, e.g. Steel" maxLength={50} className={input}
+          value={data.category} onChange={(e) => change('category', e.target.value)} />
+        <select aria-label="Unit" className={input} value={data.uom} onChange={(e) => change('uom', e.target.value)}>
+          <option value="">Select unit</option>
+          {units.map((u) => <option key={u}>{u}</option>)}
+        </select>
+        <textarea aria-label="Description" placeholder="Description (optional)" rows="2" maxLength={250} className={`${input} sm:col-span-2`}
+          value={data.description} onChange={(e) => change('description', e.target.value)} />
+        <select aria-label="Status" className={input} value={data.status} onChange={(e) => change('status', e.target.value)}>
+          <option>Active</option>
+          <option>Inactive</option>
+        </select>
+        <label className="flex items-center gap-3 text-sm font-medium text-gray-700">
+          <input type="checkbox" className="w-[18px] h-[18px] cursor-pointer accent-[#0A5C60]"
+            checked={data.stockTracking} onChange={(e) => change('stockTracking', e.target.checked)} />
+          Track stock for this material
+        </label>
+      </div>
+      <div className="flex justify-end gap-3 mt-3">
+        <button type="button" className={plain} disabled={saving} onClick={() => setData(null)}>Cancel</button>
+        <button type="button" className={primary} disabled={saving} onClick={save}>{saving ? 'Saving...' : 'Save material'}</button>
+      </div>
+    </div>
+  );
+}
+
 export default function PurchaseRequisition() {
   const [query, setQuery] = useState({ search: '', status: '', page: 1, limit: PAGE_SIZES[0] });
   const [searchText, setSearchText] = useState('');
@@ -83,6 +188,19 @@ export default function PurchaseRequisition() {
   };
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const setItem = (n, patch) => set({ items: form.items.map((r, i) => (i === n ? { ...r, ...patch } : r)) });
+  // Selects the new material in the first empty row, or adds a row for it
+  const addMaterial = (materials, id) => {
+    setOptions((o) => ({ ...o, materials }));
+    if (!id) return;
+    setForm((f) => {
+      if (!f) return f;
+      const n = f.items.findIndex((r) => !r.itemId);
+      const items = n < 0
+        ? [...f.items, { ...ROW, itemId: id }]
+        : f.items.map((r, i) => (i === n ? { ...r, itemId: id } : r));
+      return { ...f, items };
+    });
+  };
   const close = () => { setForm(null); setStatusBox(null); setError(''); };
 
   // Runs a save action, then refreshes the list
@@ -277,7 +395,10 @@ export default function PurchaseRequisition() {
                 <button type="button" aria-label="Remove row" className="w-5" onClick={() => set({ items: form.items.filter((_, i) => i !== n) })}>×</button>
               </div>
             ))}
-            <button type="button" className={`${plain} mb-4`} onClick={() => set({ items: [...form.items, { ...ROW }] })}>+ Add material</button>
+            <div className="flex flex-wrap items-start gap-3 mb-4">
+              <button type="button" className={plain} onClick={() => set({ items: [...form.items, { ...ROW }] })}>+ Add material</button>
+              <NewMaterial known={options.materials} reload={async () => (await api('/lookups')).materials} onCreated={addMaterial} />
+            </div>
             <Field label="Remarks"><textarea className={input} value={form.remarks || ''} onChange={(e) => set({ remarks: e.target.value })} /></Field>
 
             <div className="flex justify-end gap-3 mt-5">

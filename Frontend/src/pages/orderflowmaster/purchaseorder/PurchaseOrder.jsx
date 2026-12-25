@@ -36,27 +36,174 @@ const Dialog = ({ title, wide, children }) => createPortal(
   document.body
 );
 
-// Saved text goes into the print page, so escape it
-const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// ===== Print format =====
+const COMPANY = {
+  name: 'Suyash Enterprises- Nashik',
+  lines: ['Plant 1-W-222,Plant II - E-112,', 'MIDC,Ambad,', 'Nashik-422010'],
+  email: 'suyashents@gmail.com',
+  gstin: '27AAJFS0232P1ZW',
+  state: 'Maharashtra, Code : 27',
+  pan: 'AAJFS0232P'
+};
 
-// Prints one purchase order from a hidden frame, so popup blockers do not stop it
-const printOrder = (po, units) => {
-  const sub = po.items.reduce((t, i) => t + i.qty * i.rate, 0);
-  const info = [['PO No', po.docNo], ['Date', day(po.date)], ['Delivery date', day(po.deliveryDate)], ['Requisition', po.sourceNo],
-    ['Sales order', po.salesOrderNo], ['Supplier', po.supplierName], ['Address', po.supplierAddress], ['Status', po.status], ['Remarks', po.remarks]];
-  const html = `<!doctype html><html><head><title>${esc(po.docNo)}</title><style>
-    body{font-family:Arial,sans-serif;font-size:13px;margin:24px;color:#151C26}
-    h1{font-size:20px;margin:0}h2{font-size:16px;margin:4px 0 16px}
-    table{width:100%;border-collapse:collapse;margin-bottom:16px}
-    td,th{border:1px solid #999;padding:6px 8px;text-align:left}
-    .n{text-align:right}</style></head><body>
-    <h1>Suyash Enterprises</h1><h2>Purchase Order</h2>
-    <table>${info.map(([k, v]) => `<tr><th style="width:28%">${k}</th><td>${esc(v || '-')}</td></tr>`).join('')}</table>
-    <table><tr><th>Raw material</th><th>Quantity</th><th>Unit</th><th>Rate</th><th>Tax %</th><th class="n">Amount</th></tr>
-    ${po.items.map((i) => `<tr><td>${esc(i.itemName)}</td><td>${i.qty}</td><td>${esc(units?.[i.itemId] || '-')}</td><td>${i.rate}</td><td>${i.taxPercent}</td><td class="n">${amount(i).toFixed(2)}</td></tr>`).join('')}
-    </table>
-    <p class="n">Sub total: ${sub.toFixed(2)}<br>Tax: ${(po.total - sub).toFixed(2)}<br><b>Grand total: ${po.total.toFixed(2)}</b></p>
-    <p style="margin-top:60px" class="n">Authorised signature</p></body></html>`;
+const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const num = (v, d = 2) => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d });
+const qtyText = (q, unit) => `${num(q, /^kg/i.test(unit || '') ? 3 : 1)} ${esc(unit)}`;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const fmtDate = (d) => {
+  if (!d) return '';
+  const x = new Date(d);
+  return `${x.getDate()}-${MONTHS[x.getMonth()]}-${String(x.getFullYear()).slice(-2)}`;
+};
+
+const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+const words = (n) => {
+  if (n < 20) return ONES[n];
+  if (n < 100) return `${TENS[Math.floor(n / 10)]} ${ONES[n % 10]}`.trim();
+  for (const [size, name] of [[10000000, 'Crore'], [100000, 'Lakh'], [1000, 'Thousand'], [100, 'Hundred']]) {
+    if (n >= size) return `${words(Math.floor(n / size))} ${name} ${words(n % size)}`.trim();
+  }
+  return '';
+};
+const amountInWords = (amount) => {
+  const total = Math.round(Number(amount || 0) * 100);
+  const rs = Math.floor(total / 100);
+  const p = total % 100;
+  return `INR ${words(rs) || 'Zero'}${p ? ` and ${words(p)} Paise` : ''} Only`;
+};
+
+const companyBlock = (title, withEmail) => `
+  ${title ? `<div>${title}</div>` : ''}
+  <b>${COMPANY.name}</b><br>${COMPANY.lines.join('<br>')}<br>
+  ${withEmail ? `e-mail : ${COMPANY.email}<br>` : ''}
+  GSTIN/UIN: ${COMPANY.gstin}<br>State Name : ${COMPANY.state}`;
+
+// party = { name, address, gstin, state }
+const partyBlock = (title, p = {}) => `
+  <div>${title}</div><b>${esc(p.name)}</b><br>
+  ${p.address ? `${esc(p.address)}<br>` : ''}
+  GSTIN/UIN : ${esc(p.gstin)}<br>State Name : ${esc(p.state)}`;
+
+const cell = (label, value, span = 1) =>
+  `<td colspan="${span}">${label}<br><b>${esc(value) || '&nbsp;'}</b></td>`;
+
+const itemsTable = (columns, items, totals, tax = 0) => `
+  <table class="items">
+    <colgroup>${columns.map((c) => `<col style="width:${c.width}">`).join('')}</colgroup>
+    <thead><tr>${columns.map((c) => `<th>${c.head}</th>`).join('')}</tr></thead>
+    <tbody>
+      ${items.map((it, i) => `<tr class="item">${columns.map((c) => `<td style="text-align:${c.align || 'left'}">${c.value(it, i)}</td>`).join('')}</tr>`).join('')}
+      ${tax > 0 ? `<tr class="item">${columns.map((c) => `<td style="text-align:right">${c.head === 'Description of Goods' ? 'Tax' : c.head === 'Amount' ? `<b>${num(tax)}</b>` : ''}</td>`).join('')}</tr>` : ''}
+      <tr class="filler">${columns.map(() => '<td></td>').join('')}</tr>
+      <tr class="total">${columns.map((c) => `<td style="text-align:right">${totals[c.head] || ''}</td>`).join('')}</tr>
+    </tbody>
+  </table>`;
+
+// Items ki unit alag ho toh total quantity khali rahegi
+const hasRate = (it) => it.rate !== undefined && it.rate !== '';
+
+const totalsFor = (items, tax = 0) => {
+  const amount = items.some(hasRate)
+    ? items.reduce((s, it) => s + Number(it.qty || 0) * Number(it.rate || 0), 0) + tax
+    : null;
+  const qty = items.reduce((s, it) => s + Number(it.qty || 0), 0);
+  const sameUnit = items.length && items.every((it) => it.unit === items[0].unit);
+  return {
+    amount,
+    cells: {
+      'Description of Goods': 'Total',
+      Quantity: sameUnit ? `<b>${qtyText(qty, items[0].unit)}</b>` : '',
+      Amount: amount === null ? '' : `<b style="font-size:13px">Rs. ${num(amount)}</b>`
+    }
+  };
+};
+
+const slCol = { head: 'Sl No.', width: '5%', align: 'center', value: (it, i) => i + 1 };
+const descCol = (width) => ({
+  head: 'Description of Goods', width,
+  value: (it) => `<b>${esc(it.name)}</b>${it.note ? `<br><i class="note">${esc(it.note)}</i>` : ''}`
+});
+const hsnCol = { head: 'HSN/SAC', width: '10%', value: (it) => esc(it.hsn) };
+const qtyCol = {
+  head: 'Quantity', width: '14%', align: 'right',
+  value: (it) => `<b>${qtyText(it.qty, it.unit)}</b>${it.weightKg ? `<br><i>(${num(it.weightKg, 3)} kgs)</i>` : ''}`
+};
+const rateCols = [
+  { head: 'Rate', width: '11%', align: 'right', value: (it) => (hasRate(it) ? num(it.rate) : '') },
+  { head: 'per', width: '6%', value: (it) => esc(it.unit) },
+  { head: 'Amount', width: '17%', align: 'right', value: (it) => (hasRate(it) ? `<b>${num(Number(it.qty || 0) * Number(it.rate || 0))}</b>` : '') }
+];
+
+const buildPage = (title, header, table, amount, jurisdiction) => `<!doctype html>
+<html><head><meta charset="utf-8"><title>${title}</title>
+<style>
+  @page { size: A4; margin: 10mm; }
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; margin: 0; color: #000; }
+  h1 { text-align: center; font-size: 14px; margin: 0 0 6px; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  td, th { border: 1px solid #555; padding: 3px 5px; vertical-align: top; overflow-wrap: break-word; }
+  th { font-weight: normal; }
+  .head td.wrap { padding: 0; }
+  .head td.wrap > div { padding: 4px 6px; border-bottom: 1px solid #555; }
+  .head td.wrap > div:last-child { border-bottom: 0; }
+  .meta td { height: 26px; border-width: 0 0 1px 1px; }
+  .meta td:first-child { border-left: 0; }
+  .items { height: 130mm; }
+  .items tbody td { border-top: 0; border-bottom: 0; }
+  .items tr.item { height: 1px; }
+  .items tbody tr.total td { border-top: 1px solid #555; border-bottom: 1px solid #555; height: 20px; }
+  .note { display: inline-block; padding-left: 12px; white-space: pre-line; }
+  .foot { border: 1px solid #555; border-top: 0; padding: 4px 6px; }
+  .sign { width: 50%; margin-left: auto; border-left: 1px solid #555; text-align: right; padding: 4px; height: 55px; position: relative; }
+  .sign span { position: absolute; right: 4px; bottom: 4px; }
+  .center { text-align: center; margin-top: 4px; }
+</style></head><body>
+  <h1>${title}</h1>
+  ${header}
+  ${table}
+  <div class="foot">
+    <div style="float:right">E. &amp; O.E</div>
+    Amount Chargeable (in words)<br><b>${amount === null ? '' : amountInWords(amount)}</b><br><br><br>
+    Company's PAN : <b>${COMPANY.pan}</b>
+  </div>
+  <div class="foot" style="padding:0">
+    <div class="sign"><b>for ${COMPANY.name}</b><span>Authorised Signatory</span></div>
+  </div>
+  ${jurisdiction ? '<div class="center">SUBJECT TO NASHIK JURISDICTION</div>' : ''}
+  <div class="center">This is a Computer Generated Document</div>
+</body></html>`;
+
+const header = (leftBlocks, metaRows) => `
+  <table class="head"><tr>
+    <td class="wrap" style="width:55%">${leftBlocks.map((b) => `<div>${b}</div>`).join('')}</td>
+    <td class="wrap"><table class="meta">${metaRows.map((r) => `<tr>${r}</tr>`).join('')}</table></td>
+  </tr></table>`;
+
+// data = { voucherNo, date, paymentTerms, referenceNo, dispatchedThrough, destination,
+//          deliveryTerms, supplier, items: [{ name, note, hsn, dueOn, qty, unit, rate }] }
+const purchaseOrderHtml = (d) => {
+  const items = d.items || [];
+  const tax = Number(d.tax || 0);
+  const t = totalsFor(items, tax);
+  return buildPage('PURCHASE ORDER', header(
+    [companyBlock('Invoice To'), companyBlock('Consignee (Ship to)', true), partyBlock('Supplier (Bill from)', d.supplier)],
+    [
+      cell('Voucher No.', d.voucherNo) + cell('Dated', fmtDate(d.date)),
+      cell('', '') + cell('Mode/Terms of Payment', d.paymentTerms),
+      cell('Reference No. &amp; Date', d.referenceNo) + cell('Other References', d.otherRef),
+      cell('Dispatched through', d.dispatchedThrough) + cell('Destination', d.destination),
+      cell('Terms of Delivery', d.deliveryTerms, 2)
+    ]
+  ), itemsTable([
+    slCol, descCol('32%'), { ...hsnCol, width: '9%' },
+    { head: 'Due on', width: '8%', value: (it) => esc(it.dueOn) },
+    qtyCol, ...rateCols.map((c, i) => ({ ...c, width: ['10%', '5%', '17%'][i] }))
+  ], items, t.cells, tax), t.amount, false);
+};
+
+// Hidden frame se print, taaki pop-up blocker na roke
+const openPrint = (html) => {
   const frame = document.createElement('iframe');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
   frame.onload = () => {
@@ -66,6 +213,35 @@ const printOrder = (po, units) => {
   };
   frame.srcdoc = html;
   document.body.appendChild(frame);
+};
+
+// Supplier / job worker record se party details
+const toParty = (s, name) => ({
+  name: name || s?.name || '',
+  address: typeof s?.address === 'string' ? s.address : '',
+  gstin: s?.gstin || s?.gstNo || s?.gstNumber || '',
+  state: typeof s?.state === 'string' ? s.state : ''
+});
+
+const printPurchaseOrder = (d) => openPrint(purchaseOrderHtml(d));
+
+// Client wale format mein purchase order print
+const printOrder = (po, units, supplier) => {
+  const sub = po.items.reduce((t, i) => t + i.qty * i.rate, 0);
+  printPurchaseOrder({
+    voucherNo: po.docNo,
+    referenceNo: po.docNo,
+    date: po.date,
+    supplier: { ...toParty(supplier, po.supplierName), address: po.supplierAddress || supplier?.address || '' },
+    tax: Math.round((po.total - sub) * 100) / 100,
+    items: po.items.map((i) => ({
+      name: i.itemName,
+      dueOn: fmtDate(po.deliveryDate),
+      qty: i.qty,
+      unit: units?.[i.itemId] || '',
+      rate: i.rate
+    }))
+  });
 };
 
 export default function PurchaseOrder() {
@@ -147,8 +323,8 @@ export default function PurchaseOrder() {
   };
   const print = async (row) => {
     try {
-      const { units } = await api('/lookups');
-      printOrder(row, units);
+      const { units, suppliers } = await api('/lookups');
+      printOrder(row, units, suppliers?.find((s) => s._id === row.supplierId));
     } catch (e) { setError(msg(e)); }
   };
   const cannotEdit = (row) => row.status === 'Cancelled' || (row.status === 'Confirmed' && row.locked);

@@ -29,66 +29,206 @@ const uomOf = (u) =>
 const goodsName = (g) => nameOf(g?.product) || nameOf(g) || g?.goodsNo || '-';
 
 const formatDate = (d) => (d ? new Date(d).toLocaleDateString('en-GB') : '-');
-const escapeHtml = (v) =>
-  String(v ?? '').replace(/[&<>"']/g, (c) =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// ===== Print format =====
+const COMPANY = {
+  name: 'Suyash Enterprises- Nashik',
+  lines: ['Plant 1-W-222,Plant II - E-112,', 'MIDC,Ambad,', 'Nashik-422010'],
+  email: 'suyashents@gmail.com',
+  gstin: '27AAJFS0232P1ZW',
+  state: 'Maharashtra, Code : 27',
+  pan: 'AAJFS0232P'
+};
 
-// Challan ko nayi window mein print karo
+const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const num = (v, d = 2) => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d });
+const qtyText = (q, unit) => `${num(q, /^kg/i.test(unit || '') ? 3 : 1)} ${esc(unit)}`;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const fmtDate = (d) => {
+  if (!d) return '';
+  const x = new Date(d);
+  return `${x.getDate()}-${MONTHS[x.getMonth()]}-${String(x.getFullYear()).slice(-2)}`;
+};
+
+const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+const words = (n) => {
+  if (n < 20) return ONES[n];
+  if (n < 100) return `${TENS[Math.floor(n / 10)]} ${ONES[n % 10]}`.trim();
+  for (const [size, name] of [[10000000, 'Crore'], [100000, 'Lakh'], [1000, 'Thousand'], [100, 'Hundred']]) {
+    if (n >= size) return `${words(Math.floor(n / size))} ${name} ${words(n % size)}`.trim();
+  }
+  return '';
+};
+const amountInWords = (amount) => {
+  const total = Math.round(Number(amount || 0) * 100);
+  const rs = Math.floor(total / 100);
+  const p = total % 100;
+  return `INR ${words(rs) || 'Zero'}${p ? ` and ${words(p)} Paise` : ''} Only`;
+};
+
+const companyBlock = (title, withEmail) => `
+  ${title ? `<div>${title}</div>` : ''}
+  <b>${COMPANY.name}</b><br>${COMPANY.lines.join('<br>')}<br>
+  ${withEmail ? `e-mail : ${COMPANY.email}<br>` : ''}
+  GSTIN/UIN: ${COMPANY.gstin}<br>State Name : ${COMPANY.state}`;
+
+// party = { name, address, gstin, state }
+const partyBlock = (title, p = {}) => `
+  <div>${title}</div><b>${esc(p.name)}</b><br>
+  ${p.address ? `${esc(p.address)}<br>` : ''}
+  GSTIN/UIN : ${esc(p.gstin)}<br>State Name : ${esc(p.state)}`;
+
+const cell = (label, value, span = 1) =>
+  `<td colspan="${span}">${label}<br><b>${esc(value) || '&nbsp;'}</b></td>`;
+
+const itemsTable = (columns, items, totals, tax = 0) => `
+  <table class="items">
+    <colgroup>${columns.map((c) => `<col style="width:${c.width}">`).join('')}</colgroup>
+    <thead><tr>${columns.map((c) => `<th>${c.head}</th>`).join('')}</tr></thead>
+    <tbody>
+      ${items.map((it, i) => `<tr class="item">${columns.map((c) => `<td style="text-align:${c.align || 'left'}">${c.value(it, i)}</td>`).join('')}</tr>`).join('')}
+      ${tax > 0 ? `<tr class="item">${columns.map((c) => `<td style="text-align:right">${c.head === 'Description of Goods' ? 'Tax' : c.head === 'Amount' ? `<b>${num(tax)}</b>` : ''}</td>`).join('')}</tr>` : ''}
+      <tr class="filler">${columns.map(() => '<td></td>').join('')}</tr>
+      <tr class="total">${columns.map((c) => `<td style="text-align:right">${totals[c.head] || ''}</td>`).join('')}</tr>
+    </tbody>
+  </table>`;
+
+// Items ki unit alag ho toh total quantity khali rahegi
+const hasRate = (it) => it.rate !== undefined && it.rate !== '';
+
+const totalsFor = (items, tax = 0) => {
+  const amount = items.some(hasRate)
+    ? items.reduce((s, it) => s + Number(it.qty || 0) * Number(it.rate || 0), 0) + tax
+    : null;
+  const qty = items.reduce((s, it) => s + Number(it.qty || 0), 0);
+  const sameUnit = items.length && items.every((it) => it.unit === items[0].unit);
+  return {
+    amount,
+    cells: {
+      'Description of Goods': 'Total',
+      Quantity: sameUnit ? `<b>${qtyText(qty, items[0].unit)}</b>` : '',
+      Amount: amount === null ? '' : `<b style="font-size:13px">Rs. ${num(amount)}</b>`
+    }
+  };
+};
+
+const slCol = { head: 'Sl No.', width: '5%', align: 'center', value: (it, i) => i + 1 };
+const descCol = (width) => ({
+  head: 'Description of Goods', width,
+  value: (it) => `<b>${esc(it.name)}</b>${it.note ? `<br><i class="note">${esc(it.note)}</i>` : ''}`
+});
+const hsnCol = { head: 'HSN/SAC', width: '10%', value: (it) => esc(it.hsn) };
+const qtyCol = {
+  head: 'Quantity', width: '14%', align: 'right',
+  value: (it) => `<b>${qtyText(it.qty, it.unit)}</b>${it.weightKg ? `<br><i>(${num(it.weightKg, 3)} kgs)</i>` : ''}`
+};
+const rateCols = [
+  { head: 'Rate', width: '11%', align: 'right', value: (it) => (hasRate(it) ? num(it.rate) : '') },
+  { head: 'per', width: '6%', value: (it) => esc(it.unit) },
+  { head: 'Amount', width: '17%', align: 'right', value: (it) => (hasRate(it) ? `<b>${num(Number(it.qty || 0) * Number(it.rate || 0))}</b>` : '') }
+];
+
+const buildPage = (title, header, table, amount, jurisdiction) => `<!doctype html>
+<html><head><meta charset="utf-8"><title>${title}</title>
+<style>
+  @page { size: A4; margin: 10mm; }
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; margin: 0; color: #000; }
+  h1 { text-align: center; font-size: 14px; margin: 0 0 6px; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  td, th { border: 1px solid #555; padding: 3px 5px; vertical-align: top; overflow-wrap: break-word; }
+  th { font-weight: normal; }
+  .head td.wrap { padding: 0; }
+  .head td.wrap > div { padding: 4px 6px; border-bottom: 1px solid #555; }
+  .head td.wrap > div:last-child { border-bottom: 0; }
+  .meta td { height: 26px; border-width: 0 0 1px 1px; }
+  .meta td:first-child { border-left: 0; }
+  .items { height: 130mm; }
+  .items tbody td { border-top: 0; border-bottom: 0; }
+  .items tr.item { height: 1px; }
+  .items tbody tr.total td { border-top: 1px solid #555; border-bottom: 1px solid #555; height: 20px; }
+  .note { display: inline-block; padding-left: 12px; white-space: pre-line; }
+  .foot { border: 1px solid #555; border-top: 0; padding: 4px 6px; }
+  .sign { width: 50%; margin-left: auto; border-left: 1px solid #555; text-align: right; padding: 4px; height: 55px; position: relative; }
+  .sign span { position: absolute; right: 4px; bottom: 4px; }
+  .center { text-align: center; margin-top: 4px; }
+</style></head><body>
+  <h1>${title}</h1>
+  ${header}
+  ${table}
+  <div class="foot">
+    <div style="float:right">E. &amp; O.E</div>
+    Amount Chargeable (in words)<br><b>${amount === null ? '' : amountInWords(amount)}</b><br><br><br>
+    Company's PAN : <b>${COMPANY.pan}</b>
+  </div>
+  <div class="foot" style="padding:0">
+    <div class="sign"><b>for ${COMPANY.name}</b><span>Authorised Signatory</span></div>
+  </div>
+  ${jurisdiction ? '<div class="center">SUBJECT TO NASHIK JURISDICTION</div>' : ''}
+  <div class="center">This is a Computer Generated Document</div>
+</body></html>`;
+
+const header = (leftBlocks, metaRows) => `
+  <table class="head"><tr>
+    <td class="wrap" style="width:55%">${leftBlocks.map((b) => `<div>${b}</div>`).join('')}</td>
+    <td class="wrap"><table class="meta">${metaRows.map((r) => `<tr>${r}</tr>`).join('')}</table></td>
+  </tr></table>`;
+
+// data = { challanNo, date, ewayBillNo, referenceNo, orderNo, orderDate, dispatchedThrough,
+//          destination, vehicleNo, processType, party, items: [{ name, note, hsn, qty, unit, weightKg, rate }] }
+const deliveryChallanHtml = (d) => {
+  const items = d.items || [];
+  const t = totalsFor(items);
+  return buildPage('Delivery Challan', header(
+    [companyBlock(), partyBlock('Dispatch To', d.party), partyBlock('Party', d.party)],
+    [
+      cell('Challan No.', d.challanNo) + cell('e-Way Bill No.', d.ewayBillNo) + cell('Dated', fmtDate(d.date)),
+      cell('Reference No. &amp; Date', d.referenceNo, 2) + cell('Mode/Terms of Payment', d.paymentTerms),
+      cell("Buyer's Order No.", d.orderNo, 2) + cell('Dated', fmtDate(d.orderDate)),
+      cell('Dispatch Doc No.', d.dispatchDocNo, 2) + cell('Other References', d.otherRef),
+      cell('Dispatched through', d.dispatchedThrough, 2) + cell('Destination', d.destination),
+      cell('Date &amp; Time of Issue', d.issueDateTime, 2) + cell('Motor Vehicle No.', d.vehicleNo),
+      cell('Nature of Processing', d.processType, 2) + cell('Duration of Process', d.duration)
+    ]
+  ), itemsTable([slCol, descCol('37%'), hsnCol, qtyCol, ...rateCols], items, t.cells), t.amount, true);
+};
+
+// Hidden frame se print, taaki pop-up blocker na roke
+const openPrint = (html) => {
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  frame.onload = () => {
+    frame.contentWindow.onafterprint = () => frame.remove();
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
+  };
+  frame.srcdoc = html;
+  document.body.appendChild(frame);
+};
+
+// Supplier / job worker record se party details
+const toParty = (s, name) => ({
+  name: name || s?.name || '',
+  address: typeof s?.address === 'string' ? s.address : '',
+  gstin: s?.gstin || s?.gstNo || s?.gstNumber || '',
+  state: typeof s?.state === 'string' ? s.state : ''
+});
+
+const printDeliveryChallan = (d) => openPrint(deliveryChallanHtml(d));
+
 const printChallan = (row) => {
-  const win = window.open('', '_blank', 'width=900,height=700');
-  if (!win) return alert('Allow pop-ups to print the challan');
-
-  const lines = (row.items || []).map((i, n) => `
-    <tr>
-      <td>${n + 1}</td>
-      <td>${escapeHtml(i.goods?.goodsNo)}</td>
-      <td>${escapeHtml(goodsName(i.goods))}</td>
-      <td class="right">${escapeHtml(i.qty)}</td>
-      <td>${escapeHtml(uomOf(i.goods?.uom))}</td>
-    </tr>`).join('');
-
-  const info = [
-    ['Challan No', row.challanNo],
-    ['Date', formatDate(row.date)],
-    ['Job Worker', nameOf(row.jobWorker) || '-'],
-    ['Process', nameOf(row.processType) || '-'],
-    ['Vehicle No', row.vehicleNo || '-'],
-    ['Expected Return', formatDate(row.expectedReturnDate)]
-  ].map(([label, value]) => `<div><b>${label}:</b> ${escapeHtml(value)}</div>`).join('');
-
-  win.document.write(`<!DOCTYPE html>
-    <html>
-    <head>
-      <title>${escapeHtml(row.challanNo)}</title>
-      <style>
-        body { font-family: Arial, sans-serif; margin: 32px; font-size: 13px; color: #000; }
-        h1, h2 { text-align: center; margin: 0 0 4px; }
-        h2 { font-size: 15px; border-bottom: 2px solid #000; padding-bottom: 12px; }
-        .info { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0; }
-        table { width: 100%; border-collapse: collapse; }
-        th, td { border: 1px solid #000; padding: 6px 8px; text-align: left; }
-        .right { text-align: right; }
-        .sign { display: flex; justify-content: space-between; margin-top: 80px; }
-        .sign div { width: 28%; border-top: 1px solid #000; text-align: center; padding-top: 6px; }
-      </style>
-    </head>
-    <body>
-      <h1>Suyash Enterprises</h1>
-      <h2>Delivery Challan - Job Work Out</h2>
-      <div class="info">${info}</div>
-      <table>
-        <thead>
-          <tr><th>Sr</th><th>Goods No</th><th>Item</th><th class="right">Qty</th><th>Unit</th></tr>
-        </thead>
-        <tbody>${lines}</tbody>
-      </table>
-      <p><b>Remarks:</b> ${escapeHtml(row.remarks || '-')}</p>
-      <div class="sign"><div>Prepared By</div><div>Received By</div><div>Authorised By</div></div>
-    </body>
-    </html>`);
-  win.document.close();
-  win.focus();
-  win.print();
+  printDeliveryChallan({
+    challanNo: row.challanNo,
+    date: row.date,
+    vehicleNo: row.vehicleNo,
+    processType: nameOf(row.processType),
+    party: toParty(row.jobWorker, nameOf(row.jobWorker)),
+    items: (row.items || []).map((i) => ({
+      name: [goodsName(i.goods), i.goods?.goodsNo].filter(Boolean).join(' / '),
+      note: [nameOf(row.processType), row.remarks].filter(Boolean).join('\n'),
+      qty: i.qty,
+      unit: uomOf(i.goods?.uom)
+    }))
+  });
 };
 
 const Field = ({ label, children }) => (
