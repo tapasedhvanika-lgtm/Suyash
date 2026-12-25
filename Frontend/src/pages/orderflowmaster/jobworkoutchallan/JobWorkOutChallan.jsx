@@ -21,6 +21,13 @@ const STATUS_CLASS = {
   Cancelled: 'bg-red-100 text-red-700'
 };
 
+// Alag-alag models mein naam alag field mein ho sakta hai
+const nameOf = (o) =>
+  o?.processName || o?.name || o?.productName || o?.itemName || o?.title || '';
+const uomOf = (u) =>
+  u?.code || u?.symbol || u?.shortName || u?.unitCode || u?.name || '';
+const goodsName = (g) => nameOf(g?.product) || nameOf(g) || g?.goodsNo || '-';
+
 const Field = ({ label, children }) => (
   <label className="block text-sm font-medium text-gray-700">
     <span className="block mb-1.5">{label}</span>
@@ -62,6 +69,7 @@ const JobWorkOutChallan = () => {
   const fetchData = async () => {
     try {
       const res = await axios.get(url, { ...config, params: { page, limit, search, status } });
+      console.log('JWO list:', res.data.data); // debug ke baad hata dena
       setRows(res.data.data || []);
       setTotal(res.data.total || 0);
     } catch (err) {
@@ -114,22 +122,11 @@ const JobWorkOutChallan = () => {
     }
   };
 
-  const handlePost = async (id) => {
+  const runAction = async (id, action, message) => {
     setOpenActionId(null);
-    if (!window.confirm('Post this challan?')) return;
+    if (!window.confirm(message)) return;
     try {
-      await axios.patch(`${url}/${id}/post`, {}, config);
-      fetchData();
-    } catch (err) {
-      showError(err);
-    }
-  };
-
-  const handleCancel = async (id) => {
-    setOpenActionId(null);
-    if (!window.confirm('Cancel this challan?')) return;
-    try {
-      await axios.patch(`${url}/${id}/cancel`, {}, config);
+      await axios.patch(`${url}/${id}/${action}`, {}, config);
       fetchData();
     } catch (err) {
       showError(err);
@@ -173,11 +170,11 @@ const JobWorkOutChallan = () => {
               <tr key={row._id} className="border-b border-gray-200 hover:bg-gray-50">
                 <td className="px-4 py-5 font-bold">{row.challanNo}</td>
                 <td className="px-4 py-5">{new Date(row.date).toLocaleDateString('en-IN')}</td>
-                <td className="px-4 py-5">{row.jobWorker?.name || '-'}</td>
-                <td className="px-4 py-5">{row.processType?.processName || row.processType?.name || '-'}</td>
+                <td className="px-4 py-5">{nameOf(row.jobWorker) || '-'}</td>
+                <td className="px-4 py-5">{nameOf(row.processType) || '-'}</td>
                 <td className="px-4 py-5">
                   {(row.items || []).map((i) => (
-                    <div key={i._id}>{i.goods?.product?.name || '-'} - {i.qty} {i.goods?.uom?.code || ''}</div>
+                    <div key={i._id}>{goodsName(i.goods)} - {i.qty} {uomOf(i.goods?.uom)}</div>
                   ))}
                 </td>
                 <td className="px-4 py-5">
@@ -191,8 +188,8 @@ const JobWorkOutChallan = () => {
                       {row.status === 'Draft' && (
                         <>
                           <button className={menuItem} onClick={() => openModal(row)}>Edit</button>
-                          <button className={`${menuItem} text-red-600`} onClick={() => handleCancel(row._id)}>Cancel</button>
-                          <button className={menuItem} onClick={() => handlePost(row._id)}>Post</button>
+                          <button className={`${menuItem} text-red-600`} onClick={() => runAction(row._id, 'cancel', 'Cancel this challan?')}>Cancel</button>
+                          <button className={menuItem} onClick={() => runAction(row._id, 'post', 'Post this challan?')}>Post</button>
                         </>
                       )}
                     </div>
@@ -233,7 +230,7 @@ const JobWorkOutChallan = () => {
                 <Field label="Job Worker *">
                   <select required value={form.jobWorker} onChange={(e) => setValue('jobWorker', e.target.value)} className={inputClass}>
                     <option value="">Select</option>
-                    {refs.workers.map((w) => <option key={w._id} value={w._id}>{w.name}</option>)}
+                    {refs.workers.map((w) => <option key={w._id} value={w._id}>{nameOf(w)}</option>)}
                   </select>
                 </Field>
                 <Field label="Process Type *">
@@ -241,13 +238,13 @@ const JobWorkOutChallan = () => {
                     <option value="">Select</option>
                     {refs.processes
                       .filter((p) => p.status !== 'Inactive' || p._id === form.processType)
-                      .map((p) => <option key={p._id} value={p._id}>{p.processName || p.name}</option>)}
+                      .map((p) => <option key={p._id} value={p._id}>{nameOf(p)}</option>)}
                   </select>
                 </Field>
               </div>
 
               <div className="space-y-3">
-                <h3 className="text-xs font-bold uppercase tracking-wide text-[#0A5C60]">SFG Items</h3>
+                <h3 className="text-sm font-bold text-[#0A5C60]">SFG Items</h3>
                 {!readOnly && sfg.length === 0 && (
                   <p className="text-sm text-gray-400">No posted SFG goods available</p>
                 )}
@@ -260,7 +257,7 @@ const JobWorkOutChallan = () => {
                           <select required value={item.goods} onChange={(e) => setItem(index, 'goods', e.target.value)} className={inputClass}>
                             <option value="">Select</option>
                             {sfg.map((g) => (
-                              <option key={g._id} value={g._id}>{g.goodsNo} - {g.product?.name} (Available: {g.availableQty})</option>
+                              <option key={g._id} value={g._id}>{g.goodsNo} - {goodsName(g)} (Available: {g.availableQty})</option>
                             ))}
                           </select>
                         </Field>

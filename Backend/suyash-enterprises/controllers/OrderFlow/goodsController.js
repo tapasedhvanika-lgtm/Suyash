@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Goods = require('../../models/OrderFlow/Goods');
 const MaterialIssue = require('../../models/OrderFlow/MaterialIssue');
+const Product = require('../../models/OrderFlow/Product');
 
 const Counter =
   mongoose.models.GoodsCounter ||
@@ -40,7 +41,16 @@ async function usedByMaterial(issueIds, excludeId) {
   return used;
 }
 
+// Product maujood ho aur uski category Goods type se match kare
+async function checkProduct(data) {
+  const product = await Product.findById(data.product).lean();
+  if (!product) throw fail('Product not found');
+  if (product.category !== data.type) throw fail(`Select a ${data.type} product`);
+}
+
 async function checkItems(data, excludeId) {
+  await checkProduct(data);
+
   const issue = await MaterialIssue.findById(data.materialIssue).lean();
   if (!issue) throw fail('Material Issue Slip not found', 404);
   if (issue.status !== 'Confirmed') throw fail('Material Issue Slip is not confirmed');

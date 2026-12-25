@@ -7,7 +7,11 @@ const FONT = { fontFamily: 'Roboto, Helvetica, Arial, sans-serif' };
 const today = () => new Date().toLocaleDateString('en-CA');
 const show = (d) => new Date(d).toLocaleDateString('en-IN');
 const idOf = (v) => v?._id || v || '';
-const itemName = (g) => `${g?.goodsNo || ''} - ${g?.product?.name || ''}`;
+const itemName = (g) => {
+  const no = g?.goodsNo || '';
+  const name = g?.product?.name || g?.product?.productName || g?.product?.itemName || '';
+  return [no, name].filter(Boolean).join(' - ') || '-';
+};
 const QTY = [['receivedQty', 'Received'], ['rejectedQty', 'Rejected'], ['damagedQty', 'Damaged'], ['shortQty', 'Short']];
 const EMPTY = { date: '', jobWorkOut: '', remarks: '', qty: {} };
 const fieldClass = 'w-full h-[46px] px-3 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:border-[#0A5C60] focus:ring-2 focus:ring-[#0A5C60]/15 disabled:bg-gray-100';
@@ -167,7 +171,7 @@ const MaterialIn = () => {
                 <td className="px-4 py-4">{show(row.date)}</td>
                 <td className="px-4 py-4">{row.jobWorkOut?.challanNo}</td>
                 <td className="px-4 py-4">{row.jobWorkOut?.jobWorker?.name || '-'}</td>
-                <td className="px-4 py-4">{row.items.map((i) => <div key={i._id}>{i.goods?.product?.name} - {i.receivedQty}</div>)}</td>
+                <td className="px-4 py-4">{row.items.map((i) => <div key={i._id}>{itemName(i.goods)} - {i.receivedQty}</div>)}</td>
                 <td className="px-4 py-4"><span className={`px-3 py-1 rounded-full text-xs ${STATUS_CLASS[row.status]}`}>{row.status}</span></td>
                 <td className="px-4 py-4 relative">
                   <button aria-label="Actions" className="px-2 text-xl font-bold" onClick={() => setOpenActionId(openActionId === row._id ? null : row._id)}>⋮</button>
@@ -207,68 +211,70 @@ const MaterialIn = () => {
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center" style={{ ...FONT, zIndex: 9999, padding: '88px 16px 16px' }}>
           <form onSubmit={handleSubmit} className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-full overflow-y-auto">
             <div className="flex items-center justify-between px-6 py-4 border-b">
-            <h2 className="text-xl font-bold">{readOnly ? `Material In ${doc.inwardNo}` : doc ? 'Edit Material In' : 'Add Material In'}</h2>
+              <h2 className="text-xl font-bold">{readOnly ? `Material In ${doc.inwardNo}` : doc ? 'Edit Material In' : 'Add Material In'}</h2>
               <button type="button" aria-label="Close" onClick={() => setShowModal(false)} className="text-2xl text-gray-400">×</button>
             </div>
             <div className="p-6 space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <Field label="Date *">
-                <input type="date" required disabled={readOnly} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className={fieldClass} />
-              </Field>
-              <div className="sm:col-span-2">
-                <Field label="Job Work Out Challan *">
-                  {readOnly ? <input disabled value={challan?.challanNo || ''} className={fieldClass} /> : (
-                    <select required value={form.jobWorkOut} onChange={(e) => setForm({ ...form, jobWorkOut: e.target.value, qty: {} })} className={fieldClass}>
-                      <option value="">Select</option>
-                      {challans.map((c) => <option key={c._id} value={c._id}>{c.challanNo} - {c.jobWorker?.name}</option>)}
-                    </select>
-                  )}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <Field label="Date *">
+                  <input type="date" required disabled={readOnly} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className={fieldClass} />
                 </Field>
+                <div className="sm:col-span-2">
+                  <Field label="Job Work Out Challan *">
+                    {readOnly ? <input disabled value={challan?.challanNo || ''} className={fieldClass} /> : (
+                      <select required value={form.jobWorkOut} onChange={(e) => setForm({ ...form, jobWorkOut: e.target.value, qty: {} })} className={fieldClass}>
+                        <option value="">Select</option>
+                        {challans.map((c) => <option key={c._id} value={c._id}>{c.challanNo} - {c.jobWorker?.name}</option>)}
+                      </select>
+                    )}
+                  </Field>
+                </div>
               </div>
-            </div>
-            {!readOnly && challans.length === 0 && (
-              <div className="rounded-lg border border-yellow-300 bg-yellow-50 p-4 text-sm text-yellow-800">
-                No pending challan. Create a Job Work Out Challan and post it first.{' '}
-                <a href="/order-flow/job-work-out" className="font-semibold underline">Open challan page</a>
-              </div>
-            )}
-            {!readOnly && challans.length > 0 && !challan && <p className="text-sm text-gray-500">Select a challan to see its items.</p>}
-            {challan && <p className="text-sm">Job Worker: <b>{challan.jobWorker?.name}</b>, Process: <b>{challan.processType?.processName || challan.processType?.name}</b></p>}
-            {challan && (<>
-            <h3 className="text-xs font-bold uppercase tracking-wide text-[#0A5C60]">SFG Items</h3>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead>
-                  <tr className="border-b">
-                    <th className="p-2">Item</th>
-                    {!readOnly && <><th className="p-2">Sent</th><th className="p-2">Pending</th></>}
-                    {QTY.map(([k, l]) => <th key={k} className="p-2">{l}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  {lines.map((l) => {
-                    const id = idOf(l.goods);
-                    return (
-                      <tr key={id} className="border-b">
-                        <td className="p-2">{itemName(l.goods)}</td>
-                        {!readOnly && <><td className="p-2">{l.sentQty}</td><td className="p-2">{l.pendingQty}</td></>}
-                        {QTY.map(([k, label]) => (
-                          <td key={k} className="p-2">
-                            <input aria-label={`${label} ${itemName(l.goods)}`} type="number" min="0" step="any" disabled={readOnly} value={form.qty[id]?.[k] ?? ''} onChange={(e) => setQty(id, k, e.target.value)} className={`${inputClass} w-24`} />
-                          </td>
-                        ))}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <p className="text-xs text-gray-500">Rejected and damaged are part of Received. Short means quantity that will not come back.</p>
-            </>)}
-            <Field label="Remarks">
-              <input disabled={readOnly} value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} className={fieldClass} />
-            </Field>
-            {readOnly && doc.history?.map((h, n) => <p key={n} className="text-xs text-gray-500">{h.action}: {new Date(h.at).toLocaleString('en-IN')}</p>)}
+              {!readOnly && challans.length === 0 && (
+                <div className="rounded-lg border border-yellow-300 bg-yellow-50 p-4 text-sm text-yellow-800">
+                  No pending challan. Create a Job Work Out Challan and post it first.{' '}
+                  <a href="/order-flow/job-work-out" className="font-semibold underline">Open challan page</a>
+                </div>
+              )}
+              {!readOnly && challans.length > 0 && !challan && <p className="text-sm text-gray-500">Select a challan to see its items.</p>}
+              {challan && <p className="text-sm">Job Worker: <b>{challan.jobWorker?.name}</b>, Process: <b>{challan.processType?.processName || challan.processType?.name}</b></p>}
+              {challan && (
+                <>
+                  <h3 className="text-sm font-bold text-[#0A5C60]">SFG Items</h3>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead>
+                        <tr className="border-b">
+                          <th className="p-2">Item</th>
+                          {!readOnly && <><th className="p-2">Sent</th><th className="p-2">Pending</th></>}
+                          {QTY.map(([k, l]) => <th key={k} className="p-2">{l}</th>)}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {lines.map((l) => {
+                          const id = idOf(l.goods);
+                          return (
+                            <tr key={id} className="border-b">
+                              <td className="p-2">{itemName(l.goods)}</td>
+                              {!readOnly && <><td className="p-2">{l.sentQty}</td><td className="p-2">{l.pendingQty}</td></>}
+                              {QTY.map(([k, label]) => (
+                                <td key={k} className="p-2">
+                                  <input aria-label={`${label} ${itemName(l.goods)}`} type="number" min="0" step="any" disabled={readOnly} value={form.qty[id]?.[k] ?? ''} onChange={(e) => setQty(id, k, e.target.value)} className={`${inputClass} w-24`} />
+                                </td>
+                              ))}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="text-xs text-gray-500">Rejected and damaged are part of Received. Short means quantity that will not come back.</p>
+                </>
+              )}
+              <Field label="Remarks">
+                <input disabled={readOnly} value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} className={fieldClass} />
+              </Field>
+              {readOnly && doc.history?.map((h, n) => <p key={n} className="text-xs text-gray-500">{h.action}: {new Date(h.at).toLocaleString('en-IN')}</p>)}
             </div>
             <div className="flex justify-end gap-3 px-6 py-4 bg-gray-50 border-t">
               <button type="button" onClick={() => setShowModal(false)} className="h-[45px] px-6 text-sm border border-gray-300 rounded-lg bg-white">{readOnly ? 'Close' : 'Cancel'}</button>

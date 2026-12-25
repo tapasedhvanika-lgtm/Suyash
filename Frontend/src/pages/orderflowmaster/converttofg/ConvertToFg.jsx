@@ -34,7 +34,7 @@ const Select = ({ children, ...props }) => (
 );
 
 const SectionTitle = ({ children }) => (
-  <h3 className="text-xs font-bold uppercase tracking-wide text-[#0A5C60] mb-3">{children}</h3>
+  <h3 className="text-sm font-bold text-[#0A5C60] mb-3">{children}</h3>
 );
 
 // PO Details jaisa key-value row
@@ -46,6 +46,8 @@ const DetailRow = ({ label, value }) => (
 );
 
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN') : '-');
+const sfgName = (g) =>
+  [g?.goodsNo, g?.product?.name].filter(Boolean).join(' - ') || '-';
 
 const ConvertToFG = () => {
   const [rows, setRows] = useState([]);
@@ -142,23 +144,11 @@ const ConvertToFG = () => {
     }
   };
 
-  const handlePost = async (id) => {
+  const runAction = async (id, type, message) => {
     setOpenActionId(null);
-    if (!window.confirm('Post this conversion?')) return;
+    if (!window.confirm(message)) return;
     try {
-      await axios.patch(`${url}/${id}/post`, {}, config);
-      fetchData();
-      fetchRefs();
-    } catch (err) {
-      showError(err);
-    }
-  };
-
-  const handleCancel = async (id) => {
-    setOpenActionId(null);
-    if (!window.confirm('Cancel this conversion?')) return;
-    try {
-      await axios.patch(`${url}/${id}/cancel`, {}, config);
+      await axios.patch(`${url}/${id}/${type}`, {}, config);
       fetchData();
       fetchRefs();
     } catch (err) {
@@ -221,7 +211,7 @@ const ConvertToFG = () => {
                 <td className="px-4 py-5">{fmtDate(row.date)}</td>
                 <td className="px-4 py-5">{row.materialIn?.inwardNo || '-'}</td>
                 <td className="px-4 py-5">{row.materialIn?.jobWorkOut?.challanNo || '-'}</td>
-                <td className="px-4 py-5">{row.goods?.product?.name || '-'}</td>
+                <td className="px-4 py-5">{sfgName(row.goods)}</td>
                 <td className="px-4 py-5">{row.product?.name || '-'}</td>
                 <td className="px-4 py-5">{row.qty}</td>
                 <td className="px-4 py-5">
@@ -239,12 +229,11 @@ const ConvertToFG = () => {
                       {row.status === 'Draft' && (
                         <>
                           <button className={`${menuItem} text-gray-700`} onClick={() => openModal(row)}>Edit</button>
-                          <button className={`${menuItem} text-gray-700`} onClick={() => handlePost(row._id)}>Post</button>
-                          <button className={`${menuItem} text-red-600`} onClick={() => handleCancel(row._id)}>Cancel</button>
+                          <button className={`${menuItem} text-gray-700`} onClick={() => runAction(row._id, 'post', 'Post this conversion?')}>Post</button>
                         </>
                       )}
-                      {row.status === 'Posted' && (
-                        <button className={`${menuItem} text-red-600`} onClick={() => handleCancel(row._id)}>Cancel</button>
+                      {row.status !== 'Cancelled' && (
+                        <button className={`${menuItem} text-red-600`} onClick={() => runAction(row._id, 'cancel', 'Cancel this conversion?')}>Cancel</button>
                       )}
                     </div>
                   )}
@@ -283,7 +272,7 @@ const ConvertToFG = () => {
                   <DetailRow label="Date" value={fmtDate(currentRow.date)} />
                   <DetailRow label="Material In" value={currentRow.materialIn?.inwardNo} />
                   <DetailRow label="Challan" value={currentRow.materialIn?.jobWorkOut?.challanNo} />
-                  <DetailRow label="SFG" value={currentRow.goods?.product?.name} />
+                  <DetailRow label="SFG" value={sfgName(currentRow.goods)} />
                   <DetailRow label="FG Product" value={currentRow.product?.name} />
                   <DetailRow label="Quantity" value={currentRow.qty} />
                   <DetailRow label="Status" value={currentRow.status} />
@@ -292,7 +281,7 @@ const ConvertToFG = () => {
                   <div className="pt-5 pb-2">
                     <h3 className="text-base font-bold text-[#151C26] mb-2">Details</h3>
                     <div className="flex items-center justify-between py-3 border-b border-gray-100 text-sm">
-                      <span className="font-medium text-gray-700">{currentRow.goods?.product?.name || 'SFG'}</span>
+                      <span className="font-medium text-gray-700">{sfgName(currentRow.goods)}</span>
                       <span className="text-gray-500">{currentRow.qty} converted to {currentRow.product?.name || 'FG'}</span>
                     </div>
                   </div>
@@ -311,7 +300,7 @@ const ConvertToFG = () => {
                         <input type="date" required value={form.date} onChange={(e) => setValue('date', e.target.value)} className={inputClass} />
                       </Field>
                       <Field label="Material In *">
-                        <Select value={form.materialIn} onChange={(e) => setValue('materialIn', e.target.value)}>
+                        <Select required value={form.materialIn} onChange={(e) => setValue('materialIn', e.target.value)}>
                           <option value="">Select</option>
                           {materialInOptions.map((m) => (
                             <option key={m._id} value={m._id}>{m.inwardNo}</option>
@@ -319,10 +308,10 @@ const ConvertToFG = () => {
                         </Select>
                       </Field>
                       <Field label="SFG *">
-                        <Select value={form.goods} onChange={(e) => setValue('goods', e.target.value)}>
+                        <Select required value={form.goods} onChange={(e) => setValue('goods', e.target.value)}>
                           <option value="">Select</option>
                           {goodsOptions.map((g) => (
-                            <option key={g._id} value={g._id}>{g.goodsNo} - {g.product?.name || ''}</option>
+                            <option key={g._id} value={g._id}>{sfgName(g)}</option>
                           ))}
                         </Select>
                       </Field>
@@ -333,7 +322,7 @@ const ConvertToFG = () => {
                     <SectionTitle>Output</SectionTitle>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <Field label="FG Product *">
-                        <Select value={form.product} onChange={(e) => setValue('product', e.target.value)}>
+                        <Select required value={form.product} onChange={(e) => setValue('product', e.target.value)}>
                           <option value="">Select</option>
                           {refs.products.map((p) => (
                             <option key={p._id} value={p._id}>{p.name}</option>
