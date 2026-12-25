@@ -81,11 +81,16 @@ async function build(body, old) {
   };
 }
 
-const blockIfReceived = async (doc) => {
-  if (await Receipt.exists({ sourceId: doc._id, status: { $ne: 'Cancelled' } })) throw fail('Cancel the linked receipt first');
+// A receipt that is not cancelled locks the purchase order
+const blockIfReceived = async (doc, then = 'first') => {
+  if (await Receipt.exists({ sourceId: doc._id, status: { $ne: 'Cancelled' } })) {
+    throw fail(`Cancel the linked receipt ${then}`);
+  }
 };
 
-exports.lookups = handle(async () => {
+exports.lookups = handle(async (req) => {
+  // poId = the order being edited, so its own quantity stays available
+  const skipId = req.query.poId || undefined;
   const [all, suppliers, taxes, materials] = await Promise.all([
     Requisition.find({ status: 'Confirmed' }).sort({ createdAt: -1 }).lean(),
     Supplier.find({ status: { $ne: 'Inactive' }, type: { $ne: 'Job Worker' } }).lean(),
@@ -93,7 +98,7 @@ exports.lookups = handle(async () => {
     RawMaterial.find().select('uom').lean(),
   ]);
   const requisitions = await Promise.all(all.map(async (r) => {
-    const used = await ordered(r._id);
+    const used = await ordered(r._id, skipId);
     const items = r.items
       .map((i) => {
         const taken = Math.min(used[i.itemId] || 0, i.qty);
@@ -108,19 +113,23 @@ exports.lookups = handle(async () => {
 });
 
 exports.list = handle(async (req) => {
-  const page = Math.max(Number(req.query.page) || 1, 1);
-  const limit = 5;
+  const requested = Math.max(parseInt(req.query.page, 10) || 1, 1);
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 5, 1), 100);
   const q = {};
   if (req.query.status) q.status = req.query.status;
   if (req.query.search) {
     const rx = new RegExp(String(req.query.search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     q.$or = [{ docNo: rx }, { sourceNo: rx }, { supplierName: rx }];
   }
-  const [data, total] = await Promise.all([
-    PurchaseOrder.find(q).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
-    PurchaseOrder.countDocuments(q),
-  ]);
-  return { data, total, totalPages: Math.max(Math.ceil(total / limit), 1) };
+  const total = await PurchaseOrder.countDocuments(q);
+  const totalPages = Math.max(Math.ceil(total / limit), 1);
+  // A page past the end returns the last page
+  const page = Math.min(requested, totalPages);
+  const data = await PurchaseOrder.find(q).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean();
+  const used = new Set((await Receipt.distinct('sourceId', {
+    sourceId: { $in: data.map((d) => d._id) }, status: { $ne: 'Cancelled' },
+  })).map(String));
+  return { data: data.map((d) => ({ ...d, locked: used.has(String(d._id)) })), total, totalPages, page, limit };
 });
 
 exports.create = handle(async (req) => {
@@ -132,8 +141,12 @@ exports.create = handle(async (req) => {
 
 exports.update = handle(async (req) => {
   const doc = await find(req.params.id);
-  if (doc.status !== 'Draft') throw fail('Only draft purchase orders can be edited');
-  doc.set(await build(req.body, doc));
+  if (doc.status === 'Cancelled') throw fail('A cancelled purchase order cannot be edited');
+  const confirmed = doc.status === 'Confirmed';
+  if (confirmed) await blockIfReceived(doc, 'before editing this purchase order');
+  const data = await build(req.body, doc);
+  if (confirmed) data.status = 'Confirmed';
+  doc.set(data);
   return { data: await doc.save() };
 });
 

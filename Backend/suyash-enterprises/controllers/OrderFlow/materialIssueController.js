@@ -30,6 +30,19 @@ const issuedMap = async (sourceId) => {
   return new Map(rows.map((r) => [r._id, r.qty]));
 };
 
+// Keeps the requisition status in step with its confirmed slips
+const syncRequisition = async (sourceId) => {
+  const reqn = await MaterialRequisition.findById(sourceId);
+  if (!reqn || ![...OPEN, 'Issued'].includes(reqn.status)) return;
+  const issued = await issuedMap(reqn._id);
+  const full = reqn.items.every((i) => round(i.qty - (issued.get(i.itemName) || 0)) <= 0);
+  const status = full ? 'Issued' : issued.size ? 'Partly Issued' : 'Approved';
+  if (status !== reqn.status) {
+    reqn.status = status;
+    await reqn.save();
+  }
+};
+
 // Each material with its balance to issue and current stock
 const linesFor = async (reqn, stock) => {
   const issued = await issuedMap(reqn._id);
@@ -75,6 +88,9 @@ const nextNo = async () => {
 const findDoc = async (id) => (await MaterialIssue.findById(id)) || fail('Issue slip not found');
 
 exports.lookups = wrap(async (req, res) => {
+  // Also corrects requisitions that were issued before their status was updated automatically
+  const open = await MaterialRequisition.find({ status: { $in: OPEN } }).select('_id').lean();
+  for (const r of open) await syncRequisition(r._id);
   const [docs, stock] = await Promise.all([
     MaterialRequisition.find({ status: { $in: OPEN } }).sort({ createdAt: -1 }),
     stockMap()
@@ -86,7 +102,7 @@ exports.lookups = wrap(async (req, res) => {
 });
 
 exports.list = wrap(async (req, res) => {
-  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const requested = Math.max(1, parseInt(req.query.page, 10) || 1);
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 100);
   const search = escapeRegex(String(req.query.search || '').trim());
   const filter = {};
@@ -95,16 +111,17 @@ exports.list = wrap(async (req, res) => {
     const rx = new RegExp(search, 'i');
     filter.$or = [{ docNo: rx }, { sourceNo: rx }, { salesOrderNo: rx }, { issuedTo: rx }, { 'items.itemName': rx }];
   }
-  const [data, total] = await Promise.all([
-    MaterialIssue.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean(),
-    MaterialIssue.countDocuments(filter)
-  ]);
-  res.json({ success: true, data, page, limit, total, totalPages: Math.ceil(total / limit) || 1 });
+  const total = await MaterialIssue.countDocuments(filter);
+  const totalPages = Math.ceil(total / limit) || 1;
+  const page = Math.min(requested, totalPages);
+  const data = await MaterialIssue.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean();
+  res.json({ success: true, data, page, limit, total, totalPages });
 });
 
 exports.create = wrap(locked(async (req, res) => {
   const data = await build(req.body);
   const doc = await MaterialIssue.create({ ...data, docNo: await nextNo(), createdBy: req.user?._id });
+  await syncRequisition(doc.sourceId);
   res.status(201).json({ success: true, data: doc });
 }));
 
@@ -113,6 +130,7 @@ exports.update = wrap(locked(async (req, res) => {
   if (doc.status !== 'Draft') fail('Only a draft slip can be edited');
   doc.set({ ...(await build(req.body)), updatedBy: req.user?._id });
   await doc.save();
+  await syncRequisition(doc.sourceId);
   res.json({ success: true, data: doc });
 }));
 
@@ -123,6 +141,7 @@ exports.updateStatus = wrap(locked(async (req, res) => {
   if (status === 'Confirmed') await check(doc.sourceId, doc.items, true);
   doc.set({ status, updatedBy: req.user?._id });
   await doc.save();
+  await syncRequisition(doc.sourceId);
   res.json({ success: true, data: doc });
 }));
 

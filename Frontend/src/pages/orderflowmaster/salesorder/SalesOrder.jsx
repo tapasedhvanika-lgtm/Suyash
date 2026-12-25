@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useCallback } from 'react';
+﻿import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import BASE_URL from '../../../config/Config';
@@ -33,6 +33,10 @@ const Field = ({ label, children }) => (
   <label className="block text-sm font-medium text-gray-700"><span className="block mb-1">{label}</span>{children}</label>
 );
 
+
+const PAGE_SIZES = [5, 10, 25, 50];
+// Table columns and their widths (total 100%)
+const COLUMNS = [['Order No', '11%'], ['Date', '12%'], ['Customer', '25%'], ['Delivery', '12%'], ['Total', '14%'], ['Status', '14%'], ['Actions', '12%']];
 
 const Portal = ({ children }) => createPortal(children, document.body);
 
@@ -177,7 +181,10 @@ function LinkedModal({ order, onClose }) {
 }
 
 export default function SalesOrder() {
-  const [query, setQuery] = useState({ search: '', status: '', page: 1 });
+  const [query, setQuery] = useState({ search: '', status: '', page: 1, limit: PAGE_SIZES[0] });
+  const [searchText, setSearchText] = useState('');
+  const [loading, setLoading] = useState(true);
+  const latest = useRef(0);
   const [list, setList] = useState({ data: [], total: 0, totalPages: 1 });
   const [options, setOptions] = useState({ customers: [], products: [], taxes: [] });
   const [form, setForm] = useState(null);
@@ -188,9 +195,28 @@ export default function SalesOrder() {
   const [linkedOf, setLinkedOf] = useState(null);
 
   const load = useCallback(async () => {
-    try { setList(await api('', 'GET', undefined, query)); } catch (e) { setError(msg(e)); }
+    const request = ++latest.current;
+    setLoading(true);
+    try {
+      const res = await api('', 'GET', undefined, query);
+      if (request !== latest.current) return; // a newer search or page is already loading
+      setList(res);
+      if (res.page && res.page !== query.page) setQuery((q) => ({ ...q, page: res.page }));
+    } catch (e) {
+      if (request === latest.current) setError(msg(e));
+    }
+    if (request === latest.current) setLoading(false);
   }, [query]);
   useEffect(() => { load(); }, [load]);
+
+  // Search the server only after typing stops
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const search = searchText.trim();
+      setQuery((q) => (q.search === search ? q : { ...q, search, page: 1 }));
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [searchText]);
 
   const open = async (row, readOnly) => {
     setError('');
@@ -255,7 +281,7 @@ export default function SalesOrder() {
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6 flex flex-wrap gap-4">
         <input className={`${input} flex-1 min-w-[240px] max-w-xl`} placeholder="Search by order no. or customer..."
-          value={query.search} onChange={(e) => setQuery({ ...query, search: e.target.value, page: 1 })} />
+          value={searchText} onChange={(e) => setSearchText(e.target.value)} />
         <select className={`${input} !w-auto`} aria-label="Filter by status" value={query.status}
           onChange={(e) => setQuery({ ...query, status: e.target.value, page: 1 })}>
           <option value="">All Status</option>
@@ -267,17 +293,18 @@ export default function SalesOrder() {
       {!form && !statusBox && alert}
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
-        <table className="w-full text-sm text-left">
+        <table className="w-full min-w-[900px] table-fixed text-sm text-left">
+          <colgroup>{COLUMNS.map(([h, width]) => <col key={h} style={{ width }} />)}</colgroup>
           <thead className="bg-[#063C3F] text-white">
-            <tr>{['Order No', 'Date', 'Customer', 'Delivery', 'Total', 'Status', 'Actions'].map((h) => <th key={h} className="px-4 py-4">{h}</th>)}</tr>
+            <tr>{COLUMNS.map(([h]) => <th key={h} className="px-4 py-4">{h}</th>)}</tr>
           </thead>
           <tbody>
-            {list.data.length === 0 && <tr><td colSpan={7} className="p-10 text-center text-gray-400">No records found</td></tr>}
+            {list.data.length === 0 && <tr><td colSpan={COLUMNS.length} className="p-10 text-center text-gray-400">{loading ? 'Loading...' : 'No records found'}</td></tr>}
             {list.data.map((r) => (
               <tr key={r._id} className="border-b border-gray-200 hover:bg-gray-50">
                 <td className="px-4 py-4 font-bold">{r.docNo}</td>
                 <td className="px-4">{day(r.date)}</td>
-                <td className="px-4">{r.partyName}</td>
+                <td className="px-4 break-words">{r.partyName}</td>
                 <td className="px-4">{day(r.deliveryDate)}</td>
                 <td className="px-4">{(r.total || 0).toFixed(2)}</td>
                 <td className="px-4"><span className={`px-3 py-1 rounded-full text-xs font-medium ${BADGE[r.status]}`}>{r.status}</span></td>
@@ -288,11 +315,16 @@ export default function SalesOrder() {
             ))}
           </tbody>
         </table>
-        <div className="flex justify-between items-center px-4 py-3 text-xs text-gray-500">
+        <div className="flex flex-wrap justify-between items-center gap-3 px-4 py-3 text-xs text-gray-500">
           <span>Total: {list.total} record(s)</span>
-          <span className="space-x-3">
-            <button className={plain} disabled={query.page <= 1} onClick={() => setQuery({ ...query, page: query.page - 1 })}>Previous</button>
-            <button className={plain} disabled={query.page >= list.totalPages} onClick={() => setQuery({ ...query, page: query.page + 1 })}>Next</button>
+          <span className="flex flex-wrap items-center gap-3">
+            <select className={`${input} !w-auto`} aria-label="Records per page" value={query.limit}
+              onChange={(e) => setQuery({ ...query, limit: Number(e.target.value), page: 1 })}>
+              {PAGE_SIZES.map((n) => <option key={n} value={n}>{n} per page</option>)}
+            </select>
+            <span>Page {query.page} of {list.totalPages}</span>
+            <button className={plain} disabled={loading || query.page <= 1} onClick={() => setQuery({ ...query, page: query.page - 1 })}>Previous</button>
+            <button className={plain} disabled={loading || query.page >= list.totalPages} onClick={() => setQuery({ ...query, page: query.page + 1 })}>Next</button>
           </span>
         </div>
       </div>
@@ -303,7 +335,9 @@ export default function SalesOrder() {
           <div className="fixed z-[1501] w-[170px] p-1.5 bg-white border border-gray-200 rounded-xl shadow-lg" style={{ top: menu.top, left: menu.left }}>
             <button className={item} onClick={() => run((r) => open(r, true))}>View Details</button>
             <button className={item} onClick={() => run(setLinkedOf)}>Linked Documents</button>
-            <button className={item} disabled={!['Draft', 'Confirmed'].includes(menu.row.status)} onClick={() => run((r) => open(r))}>Edit</button>
+            <button className={item} disabled={!['Draft', 'Confirmed'].includes(menu.row.status) || (menu.row.status === 'Confirmed' && menu.row.locked)}
+              title={menu.row.status === 'Confirmed' && menu.row.locked ? 'A requisition or invoice exists for this order' : undefined}
+              onClick={() => run((r) => open(r))}>Edit</button>
             <button className={item} disabled={menu.row.status !== 'Draft'} onClick={() => run(post)}>Post</button>
             <button className={item} disabled={!NEXT[menu.row.status].length} onClick={() => run((r) => { setError(''); setStatusBox({ row: r, status: '' }); })}>Update Status</button>
             <button className={`${item} text-red-700`} disabled={!['Draft', 'Completed', 'Cancelled'].includes(menu.row.status)} onClick={() => run(remove)}>Delete</button>

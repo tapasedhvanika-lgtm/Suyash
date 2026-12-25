@@ -90,19 +90,20 @@ exports.lookups = handle(async () => {
 });
 
 exports.list = handle(async (req) => {
-  const page = Math.max(Number(req.query.page) || 1, 1);
-  const limit = 5;
+  const requested = Math.max(parseInt(req.query.page, 10) || 1, 1);
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 5, 1), 100);
   const q = {};
   if (req.query.status) q.status = req.query.status;
   if (req.query.search) {
     const rx = new RegExp(String(req.query.search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     q.$or = [{ docNo: rx }, { sourceNo: rx }, { supplierName: rx }, { invoiceNo: rx }];
   }
-  const [data, total] = await Promise.all([
-    Receipt.find(q).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
-    Receipt.countDocuments(q),
-  ]);
-  return { data, total, totalPages: Math.max(Math.ceil(total / limit), 1) };
+  const total = await Receipt.countDocuments(q);
+  const totalPages = Math.max(Math.ceil(total / limit), 1);
+  // A page past the end returns the last page
+  const page = Math.min(requested, totalPages);
+  const data = await Receipt.find(q).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean();
+  return { data, total, totalPages, page, limit };
 });
 
 exports.create = handle(async (req) => {

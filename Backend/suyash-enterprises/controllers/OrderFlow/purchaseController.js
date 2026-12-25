@@ -52,8 +52,11 @@ async function build(body, old) {
   };
 }
 
-const blockIfOrdered = async (doc) => {
-  if (await PurchaseOrder.exists({ sourceId: doc._id, status: { $ne: 'Cancelled' } })) throw fail('Cancel the linked purchase order first');
+// A purchase order that is not cancelled locks the requisition
+const blockIfOrdered = async (doc, then = 'first') => {
+  if (await PurchaseOrder.exists({ sourceId: doc._id, status: { $ne: 'Cancelled' } })) {
+    throw fail(`Cancel the linked purchase order ${then}`);
+  }
 };
 
 exports.lookups = handle(async () => {
@@ -69,19 +72,23 @@ exports.lookups = handle(async () => {
 });
 
 exports.list = handle(async (req) => {
-  const page = Math.max(Number(req.query.page) || 1, 1);
-  const limit = 5;
+  const requested = Math.max(parseInt(req.query.page, 10) || 1, 1);
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 5, 1), 100);
   const q = {};
   if (req.query.status) q.status = req.query.status;
   if (req.query.search) {
     const rx = new RegExp(String(req.query.search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     q.$or = [{ docNo: rx }, { sourceNo: rx }, { customerName: rx }];
   }
-  const [data, total] = await Promise.all([
-    Requisition.find(q).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
-    Requisition.countDocuments(q),
-  ]);
-  return { data, total, totalPages: Math.max(Math.ceil(total / limit), 1) };
+  const total = await Requisition.countDocuments(q);
+  const totalPages = Math.max(Math.ceil(total / limit), 1);
+  // A page past the end returns the last page
+  const page = Math.min(requested, totalPages);
+  const data = await Requisition.find(q).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean();
+  const used = new Set((await PurchaseOrder.distinct('sourceId', {
+    sourceId: { $in: data.map((d) => d._id) }, status: { $ne: 'Cancelled' },
+  })).map(String));
+  return { data: data.map((d) => ({ ...d, locked: used.has(String(d._id)) })), total, totalPages, page, limit };
 });
 
 exports.create = handle(async (req) => {
@@ -93,8 +100,12 @@ exports.create = handle(async (req) => {
 
 exports.update = handle(async (req) => {
   const doc = await find(req.params.id);
-  if (doc.status !== 'Draft') throw fail('Only draft requisitions can be edited');
-  doc.set(await build(req.body, doc));
+  if (doc.status === 'Cancelled') throw fail('A cancelled requisition cannot be edited');
+  const confirmed = doc.status === 'Confirmed';
+  if (confirmed) await blockIfOrdered(doc, 'before editing this requisition');
+  const data = await build(req.body, doc);
+  if (confirmed) data.status = 'Confirmed';
+  doc.set(data);
   return { data: await doc.save() };
 });
 
@@ -108,8 +119,9 @@ exports.updateStatus = handle(async (req) => {
 
 exports.remove = handle(async (req) => {
   const doc = await find(req.params.id);
-  if (doc.status === 'Confirmed') throw fail('Cancel the requisition before deleting it');
-  await blockIfOrdered(doc);
+  if (doc.status === 'Confirmed') throw fail('A confirmed requisition cannot be deleted. Cancel it first');
+  // Any purchase order, even a cancelled one, keeps the requisition for traceability
+  if (await PurchaseOrder.exists({ sourceId: doc._id })) throw fail('Cannot delete: this requisition has a Purchase Order.');
   await doc.deleteOne();
   return {};
 });

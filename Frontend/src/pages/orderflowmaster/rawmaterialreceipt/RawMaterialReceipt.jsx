@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useCallback } from 'react';
+﻿import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import BASE_URL from '../../../config/Config';
@@ -8,14 +8,19 @@ const api = async (path = '', method = 'GET', data, params) =>
   (await axios({ url: API + path, method, data, params, headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } })).data;
 const msg = (e) => e.response?.data?.message || e.message;
 const day = (d) => (d ? String(d).slice(0, 10) : '');
+const amount = (i) => i.qty * i.rate * (1 + i.taxPercent / 100);
 
 const NEXT = { Draft: ['Confirmed', 'Cancelled'], Confirmed: ['Cancelled'], Cancelled: [] };
 const BADGE = { Draft: 'bg-yellow-100 text-yellow-700', Confirmed: 'bg-blue-100 text-blue-700', Cancelled: 'bg-red-100 text-red-700' };
-const input = 'w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-[#0A5C60]';
+const input = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:border-[#0A5C60]';
 const primary = 'bg-[#063C3F] text-white rounded-lg text-sm font-semibold px-5 py-2.5 hover:bg-[#0A5C60] disabled:opacity-50';
 const plain = 'border border-gray-300 rounded-lg text-sm px-4 py-2 text-gray-600 hover:bg-gray-50 disabled:opacity-40';
-const item = 'block w-full text-left px-3 py-2 text-sm rounded hover:bg-gray-100 disabled:opacity-40';
+const item = 'block w-full text-left px-3 py-2 text-sm rounded hover:bg-gray-100 disabled:opacity-40 disabled:hover:bg-transparent';
 const font = { fontFamily: 'Roboto, Helvetica, Arial, sans-serif' };
+
+const PAGE_SIZES = [5, 10, 25, 50];
+// Table columns and their widths (total 100%)
+const COLUMNS = [['Receipt No', '12%'], ['Date', '11%'], ['Purchase Order', '14%'], ['Supplier', '21%'], ['Invoice No', '11%'], ['Total', '11%'], ['Status', '11%'], ['Actions', '9%']];
 
 const Field = ({ label, children }) => (
   <label className="block text-sm font-medium text-gray-700"><span className="block mb-1">{label}</span>{children}</label>
@@ -32,7 +37,10 @@ const Dialog = ({ title, wide, children }) => createPortal(
 );
 
 export default function RawMaterialReceipt() {
-  const [query, setQuery] = useState({ search: '', status: '', page: 1 });
+  const [query, setQuery] = useState({ search: '', status: '', page: 1, limit: PAGE_SIZES[0] });
+  const [searchText, setSearchText] = useState('');
+  const [loading, setLoading] = useState(true);
+  const latest = useRef(0);
   const [list, setList] = useState({ data: [], total: 0, totalPages: 1 });
   const [options, setOptions] = useState({ orders: [] });
   const [form, setForm] = useState(null);
@@ -43,15 +51,34 @@ export default function RawMaterialReceipt() {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    try { setList(await api('', 'GET', undefined, query)); } catch (e) { setError(msg(e)); }
+    const request = ++latest.current;
+    setLoading(true);
+    try {
+      const res = await api('', 'GET', undefined, query);
+      if (request !== latest.current) return; // a newer search or page is already loading
+      setList(res);
+      if (res.page && res.page !== query.page) setQuery((q) => ({ ...q, page: res.page }));
+    } catch (e) {
+      if (request === latest.current) setError(msg(e));
+    }
+    if (request === latest.current) setLoading(false);
   }, [query]);
   useEffect(() => { load(); }, [load]);
+
+  // Search the server only after typing stops
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const search = searchText.trim();
+      setQuery((q) => (q.search === search ? q : { ...q, search, page: 1 }));
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [searchText]);
 
   const open = async (row) => {
     setError('');
     try {
       setOptions(await api('/lookups'));
-      setForm(row ? { ...row } : { date: new Date().toISOString(), items: [] });
+      setForm(row ? { ...row } : { date: new Date().toLocaleDateString('en-CA'), items: [] });
     } catch (e) { setError(msg(e)); }
   };
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
@@ -84,8 +111,6 @@ export default function RawMaterialReceipt() {
   const remove = (row) => { if (window.confirm(`Delete ${row.docNo}?`)) send(() => api(`/${row._id}`, 'DELETE')); };
 
   const order = options.orders.find((o) => o._id === form?.sourceId);
-  const supplierName = order?.supplierName || form?.supplierName || '';
-  const supplierAddress = order?.supplierAddress || form?.supplierAddress || '';
   const total = (form?.items || []).reduce((t, r) => t + r.qty * r.rate * (1 + r.taxPercent / 100), 0);
   // Selecting a PO copies the materials still to be received
   const pickOrder = (id) => {
@@ -101,7 +126,7 @@ export default function RawMaterialReceipt() {
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6 flex flex-wrap gap-4">
         <input className={`${input} flex-1 min-w-[240px] max-w-xl`} placeholder="Search by receipt no., PO no., invoice or supplier..."
-          value={query.search} onChange={(e) => setQuery({ ...query, search: e.target.value, page: 1 })} />
+          value={searchText} onChange={(e) => setSearchText(e.target.value)} />
         <select className={`${input} !w-auto`} aria-label="Filter by status" value={query.status}
           onChange={(e) => setQuery({ ...query, status: e.target.value, page: 1 })}>
           <option value="">All Status</option>
@@ -113,19 +138,20 @@ export default function RawMaterialReceipt() {
       {!form && !statusBox && alert}
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
-        <table className="w-full text-sm text-left">
+        <table className="w-full min-w-[980px] table-fixed text-sm text-left">
+          <colgroup>{COLUMNS.map(([h, width]) => <col key={h} style={{ width }} />)}</colgroup>
           <thead className="bg-[#063C3F] text-white">
-            <tr>{['Receipt No', 'Date', 'Purchase Order', 'Supplier', 'Invoice No', 'Total', 'Status', 'Actions'].map((h) => <th key={h} className="px-4 py-4">{h}</th>)}</tr>
+            <tr>{COLUMNS.map(([h]) => <th key={h} className="px-4 py-4">{h}</th>)}</tr>
           </thead>
           <tbody>
-            {list.data.length === 0 && <tr><td colSpan={8} className="p-10 text-center text-gray-400">No records found</td></tr>}
+            {list.data.length === 0 && <tr><td colSpan={COLUMNS.length} className="p-10 text-center text-gray-400">{loading ? 'Loading...' : 'No records found'}</td></tr>}
             {list.data.map((r) => (
               <tr key={r._id} className="border-b border-gray-200 hover:bg-gray-50">
                 <td className="px-4 py-4 font-bold">{r.docNo}</td>
                 <td className="px-4">{day(r.date)}</td>
                 <td className="px-4">{r.sourceNo}</td>
-                <td className="px-4">{r.supplierName}</td>
-                <td className="px-4">{r.invoiceNo}</td>
+                <td className="px-4 break-words">{r.supplierName}</td>
+                <td className="px-4 break-words">{r.invoiceNo}</td>
                 <td className="px-4">{(r.total || 0).toFixed(2)}</td>
                 <td className="px-4"><span className={`px-3 py-1 rounded-full text-xs font-medium ${BADGE[r.status]}`}>{r.status}</span></td>
                 <td className="px-4">
@@ -139,11 +165,16 @@ export default function RawMaterialReceipt() {
             ))}
           </tbody>
         </table>
-        <div className="flex justify-between items-center px-4 py-3 text-xs text-gray-500">
+        <div className="flex flex-wrap justify-between items-center gap-3 px-4 py-3 text-xs text-gray-500">
           <span>Total: {list.total} record(s)</span>
-          <span className="space-x-3">
-            <button className={plain} disabled={query.page <= 1} onClick={() => setQuery({ ...query, page: query.page - 1 })}>Previous</button>
-            <button className={plain} disabled={query.page >= list.totalPages} onClick={() => setQuery({ ...query, page: query.page + 1 })}>Next</button>
+          <span className="flex flex-wrap items-center gap-3">
+            <select className={`${input} !w-auto`} aria-label="Records per page" value={query.limit}
+              onChange={(e) => setQuery({ ...query, limit: Number(e.target.value), page: 1 })}>
+              {PAGE_SIZES.map((n) => <option key={n} value={n}>{n} per page</option>)}
+            </select>
+            <span>Page {query.page} of {list.totalPages}</span>
+            <button className={plain} disabled={loading || query.page <= 1} onClick={() => setQuery({ ...query, page: query.page - 1 })}>Previous</button>
+            <button className={plain} disabled={loading || query.page >= list.totalPages} onClick={() => setQuery({ ...query, page: query.page + 1 })}>Next</button>
           </span>
         </div>
       </div>
@@ -171,7 +202,7 @@ export default function RawMaterialReceipt() {
           ))}
           <h3 className="font-bold mt-5 mb-2">Materials</h3>
           {view.items.map((i, n) => (
-            <div key={n} className="flex justify-between py-2 border-b border-gray-100 text-sm"><span>{i.itemName}</span><span>{i.qty} x {i.rate} + {i.taxPercent}% tax = {(i.qty * i.rate * (1 + i.taxPercent / 100)).toFixed(2)}</span></div>
+            <div key={n} className="flex justify-between py-2 border-b border-gray-100 text-sm"><span>{i.itemName}</span><span>{i.qty} x {i.rate} + {i.taxPercent}% tax = {amount(i).toFixed(2)}</span></div>
           ))}
           <div className="flex justify-end mt-5"><button className={plain} onClick={() => setView(null)}>Close</button></div>
         </Dialog>
@@ -210,8 +241,8 @@ export default function RawMaterialReceipt() {
               </Field>
               <Field label="Supplier invoice no. *"><input required className={input} value={form.invoiceNo || ''} onChange={(e) => set({ invoiceNo: e.target.value })} /></Field>
               <Field label="Invoice date"><input type="date" className={input} value={day(form.invoiceDate)} onChange={(e) => set({ invoiceDate: e.target.value })} /></Field>
-              <Field label="Supplier"><input readOnly className={input} value={supplierName} /></Field>
-              <Field label="Supplier address"><input readOnly className={input} value={supplierAddress} /></Field>
+              <Field label="Supplier"><input readOnly className={input} value={order?.supplierName || form.supplierName || ''} /></Field>
+              <Field label="Supplier address"><input readOnly className={input} value={order?.supplierAddress || form.supplierAddress || ''} /></Field>
             </div>
             {order && <p className="mt-3 text-sm text-gray-600">Requisition {order.sourceNo}, sales order {order.salesOrderNo}, expected delivery {day(order.deliveryDate)}</p>}
 
