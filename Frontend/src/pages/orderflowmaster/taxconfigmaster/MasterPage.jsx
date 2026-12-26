@@ -92,6 +92,9 @@ export default function MasterPage({ title, subtitle, name, url, fields, validat
   const [errors, setErrors] = useState({});
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [deleteRow, setDeleteRow] = useState(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async (signal) => {
     setLoading(true);
@@ -140,14 +143,21 @@ export default function MasterPage({ title, subtitle, name, url, fields, validat
     setSaving(false);
   };
 
-  const remove = async (row) => {
-    if (!window.confirm(`Are you sure you want to delete this ${name}?`)) return;
+  const askDelete = (row) => {
+    setDeleteError('');
+    setDeleteRow(row);
+  };
+
+  const remove = async () => {
+    setDeleting(true);
     try {
-      await axios.delete(`${url}/${row._id}`, authConfig());
+      await axios.delete(`${url}/${deleteRow._id}`, authConfig());
+      setDeleteRow(null);
       load();
     } catch (err) {
-      setListError(err.response?.data?.message || 'Error deleting record');
+      setDeleteError(err.response?.data?.message || 'Error deleting record');
     }
+    setDeleting(false);
   };
 
   const { page, limit } = query;
@@ -178,7 +188,7 @@ export default function MasterPage({ title, subtitle, name, url, fields, validat
               <tr key={row._id} className="border-b border-gray-200 hover:bg-gray-50">
                 {all.map((f) => <td key={f.key} className="px-6 py-5 break-words">{f.key === 'status' ? badge(row.status) : row[f.key]}</td>)}
                 <td className="px-6 py-5 text-center">
-                  <ActionMenu onView={() => setView(row)} onEdit={() => openForm(row)} onDelete={() => remove(row)} />
+                  <ActionMenu onView={() => setView(row)} onEdit={() => openForm(row)} onDelete={() => askDelete(row)} />
                 </td>
               </tr>
             ))}
@@ -228,6 +238,21 @@ export default function MasterPage({ title, subtitle, name, url, fields, validat
               <button disabled={saving} className={`${primaryBtn} px-5 py-2.5`}>{form._id ? 'Update' : 'Save'}</button>
             </div>
           </form>
+        </Modal>
+      )}
+
+      {deleteRow && (
+        <Modal title={`Delete ${name}`} onClose={() => setDeleteRow(null)}>
+          {deleteError && <p role="alert" className="mb-4 p-3 rounded-lg bg-red-50 text-red-800 text-sm">{deleteError}</p>}
+          <p className="text-sm text-gray-700">
+            Are you sure you want to delete <b>{deleteRow[fields[0].key]}</b>? This cannot be undone.
+          </p>
+          <div className="flex justify-end gap-3 pt-6">
+            <button type="button" onClick={() => setDeleteRow(null)} className={plainBtn}>Cancel</button>
+            <button type="button" onClick={remove} disabled={deleting} className="px-5 py-2.5 text-sm font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-50">
+              {deleting ? 'Deleting...' : 'Delete'}
+            </button>
+          </div>
         </Modal>
       )}
     </div>

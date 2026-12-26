@@ -97,6 +97,9 @@ const WarehouseMaster = () => {
   const [saving, setSaving] = useState(false);
   const [openActionId, setOpenActionId] = useState(null);
   const [selected, setSelected] = useState([]);
+  const [deleteRow, setDeleteRow] = useState(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleting, setDeleting] = useState(false);
   const actionMenuRef = useRef(null);
   const config = { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } };
   const { page, limit } = query;
@@ -191,14 +194,22 @@ const WarehouseMaster = () => {
     }
   };
 
-  const handleDelete = async (row) => {
+  const askDelete = (row) => {
+    setDeleteError('');
+    setDeleteRow(row);
     setOpenActionId(null);
-    if (!window.confirm(`Delete ${row.name}?`)) return;
+  };
+
+  const handleDelete = async () => {
+    setDeleting(true);
     try {
-      await axios.delete(`${API}/${row._id}`, config);
+      await axios.delete(`${API}/${deleteRow._id}`, config);
+      setDeleteRow(null);
       fetchData();
     } catch (err) {
-      alert(err.response?.data?.message || 'Error deleting record');
+      setDeleteError(err.response?.data?.message || 'Error deleting record');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -277,7 +288,7 @@ const WarehouseMaster = () => {
                       <div ref={actionMenuRef} className="absolute right-6 top-14 text-left w-40 bg-white rounded-lg shadow-lg border border-gray-200 z-50 py-1">
                         <button onClick={() => { setViewRow(row); setOpenActionId(null); }} className={`${menuItem} text-gray-700`}>View Details</button>
                         <button onClick={() => handleOpenEdit(row)} className={`${menuItem} text-gray-700`}>Edit</button>
-                        <button onClick={() => handleDelete(row)} className={`${menuItem} text-red-600`}>Delete</button>
+                        <button onClick={() => askDelete(row)} className={`${menuItem} text-red-600`}>Delete</button>
                       </div>
                     )}
                   </td>
@@ -346,6 +357,23 @@ const WarehouseMaster = () => {
       )}
 
       {viewRow && <ViewDetails row={viewRow} onClose={() => setViewRow(null)} />}
+
+      {deleteRow && (
+        <Modal title="Delete Warehouse" onClose={() => setDeleteRow(null)}>
+          {deleteError && <p role="alert" className="mb-4 p-3 rounded-lg bg-red-50 text-red-800 text-sm">{deleteError}</p>}
+          <p className="text-sm text-gray-700">
+            Are you sure you want to delete <b>{deleteRow.name}</b> ({deleteRow.code})? This cannot be undone.
+          </p>
+          <div className="flex justify-end gap-3 pt-6">
+            <button type="button" onClick={() => setDeleteRow(null)} className="px-5 py-2.5 text-sm border border-gray-300 rounded-lg text-gray-600 hover:bg-gray-50">
+              Cancel
+            </button>
+            <button type="button" onClick={handleDelete} disabled={deleting} className="px-5 py-2.5 text-sm font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-50">
+              {deleting ? 'Deleting...' : 'Delete'}
+            </button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 };
