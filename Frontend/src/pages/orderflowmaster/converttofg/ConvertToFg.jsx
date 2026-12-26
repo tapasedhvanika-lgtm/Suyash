@@ -152,6 +152,20 @@ const ConvertToFG = () => {
     }
   };
 
+  const handleDelete = async (row) => {
+    setOpenActionId(null);
+    if (!window.confirm(`Are you sure you want to delete ${row.conversionNo}?`)) return;
+    try {
+      await axios.delete(`${url}/${row._id}`, config);
+      // If this was the only row on the page, go to the previous page
+      if (rows.length === 1 && page > 1) setPage(page - 1);
+      else fetchData();
+      fetchRefs();
+    } catch (err) {
+      showError(err);
+    }
+  };
+
   const menuItem = 'w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50';
 
   const currentRow = rows.find((r) => r._id === editId) || {};
@@ -235,6 +249,9 @@ const ConvertToFG = () => {
                       )}
                       {row.status !== 'Cancelled' && (
                         <button className={`${menuItem} text-red-600`} onClick={() => runAction(row._id, 'cancel', 'Cancel this conversion?')}>Cancel</button>
+                      )}
+                      {['Draft', 'Cancelled'].includes(row.status) && (
+                        <button className={`${menuItem} text-red-600`} onClick={() => handleDelete(row)}>Delete</button>
                       )}
                     </div>
                   )}

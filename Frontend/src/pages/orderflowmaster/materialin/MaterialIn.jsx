@@ -321,6 +321,19 @@ const MaterialIn = () => {
     }
   };
 
+  const handleDelete = async (row) => {
+    setOpenActionId(null);
+    if (!window.confirm(`Are you sure you want to delete ${row.inwardNo}?`)) return;
+    try {
+      await axios.delete(`${url}/${row._id}`, config);
+      // If this was the only row on the page, go to the previous page
+      if (rows.length === 1 && page > 1) setPage(page - 1);
+      else fetchData();
+    } catch (err) {
+      showError(err);
+    }
+  };
+
   const menuItem = 'w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50';
 
   return (
@@ -376,6 +389,9 @@ const MaterialIn = () => {
                       )}
                       {row.status !== 'Cancelled' && !row.linked && (
                         <button className={`${menuItem} text-red-600`} onClick={() => action(row._id, 'cancel')}>Cancel</button>
+                      )}
+                      {['Draft', 'Cancelled'].includes(row.status) && (
+                        <button className={`${menuItem} text-red-600`} onClick={() => handleDelete(row)}>Delete</button>
                       )}
                     </div>
                   )}

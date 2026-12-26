@@ -207,6 +207,20 @@ const Goods = () => {
     }
   };
 
+  const handleDelete = async (row) => {
+    setOpenActionId(null);
+    if (!window.confirm(`Are you sure you want to delete ${row.goodsNo}?`)) return;
+    try {
+      await axios.delete(`${url}/${row._id}`, config);
+      // If this was the only row on the page, go to the previous page
+      if (rows.length === 1 && page > 1) setPage(page - 1);
+      else fetchData();
+      fetchRefs();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Error deleting record');
+    }
+  };
+
   const menuItem = 'w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50';
 
   return (
@@ -299,6 +313,9 @@ const Goods = () => {
                             <button onClick={() => handleAction(row._id, 'post')} className={`${menuItem} text-gray-700`}>Post</button>
                             <button onClick={() => handleAction(row._id, 'cancel')} className={`${menuItem} text-red-600`}>Cancel</button>
                           </>
+                        )}
+                        {['Draft', 'Cancelled'].includes(row.status) && (
+                          <button onClick={() => handleDelete(row)} className={`${menuItem} text-red-600`}>Delete</button>
                         )}
                         {row.status === 'Posted' && !row.linked && (
                           <button onClick={() => handleAction(row._id, 'cancel')} className={`${menuItem} text-red-600`}>Cancel</button>
