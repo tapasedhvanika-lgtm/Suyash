@@ -37,7 +37,7 @@ const EMPTY_FORM = {
 };
 
 const FIELDS = [
-  { key: 'code', label: 'Code *', placeholder: 'e.g., SUP-001', upper: true, max: 12, section: 'Basic details' },
+  { key: 'code', label: 'Code *', placeholder: 'Enter any code', max: 30, section: 'Basic details' },
   { key: 'name', label: 'Name *', placeholder: 'e.g., ABC Metals', max: 100 },
   { key: 'address', label: 'Address *', placeholder: 'Full address with pincode', textarea: true, wide: true, max: 250 },
   { key: 'pincode', label: 'Pincode', placeholder: 'e.g., 422010', digits: true, max: 6 },
@@ -62,7 +62,6 @@ const FIELDS = [
 
 // [pattern, message]; empty optional fields are skipped
 const RULES = {
-  code: [/^[A-Z]{2,5}-\d{3,}$/, 'Code must look like SUP-001 or JW-001'],
   name: [/^.{3,100}$/, 'Name must be at least 3 characters'],
   address: [/^[\s\S]{10,250}$/, 'Enter the full address (at least 10 characters)'],
   pincode: [/^[1-9]\d{5}$/, 'Pincode must be 6 digits'],
@@ -74,10 +73,12 @@ const RULES = {
   accountNumber: [/^\d{9,18}$/, 'Account number must be 9 to 18 digits'],
   ifsc: [/^[A-Z]{4}0[A-Z0-9]{6}$/, 'IFSC must look like SBIN0001234']
 };
-const REQUIRED = ['code', 'name', 'address'];
+const REQUIRED = ['name', 'address'];
 
 const validate = (data) => {
   const errors = {};
+  // Any code format is allowed, it only cannot be empty
+  if (!data.code.trim()) errors.code = 'Code is required';
   Object.entries(RULES).forEach(([key, [pattern, message]]) => {
     const value = data[key].trim();
     if (!value) {
@@ -111,6 +112,23 @@ const Modal = ({ title, onClose, children }) =>
     </div>,
     document.body
   );
+
+// Delete confirmation popup
+const DeleteModal = ({ row, onCancel, onConfirm }) => (
+  <Modal title={`Delete ${row.name}?`} onClose={onCancel}>
+    <p className="text-sm text-gray-600">
+      Supplier <b>{row.code}</b> will be permanently deleted.
+    </p>
+    <div className="flex justify-end gap-3 mt-6">
+      <button type="button" autoFocus onClick={onCancel} className="px-5 py-2.5 text-sm border border-gray-300 rounded-lg text-gray-600 hover:bg-gray-50">
+        Cancel
+      </button>
+      <button type="button" onClick={onConfirm} className="px-5 py-2.5 text-sm font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700">
+        Delete
+      </button>
+    </div>
+  </Modal>
+);
 
 // View details popup: information cards
 const VIEW_CARDS = [
@@ -169,6 +187,7 @@ const SupplierMaster = () => {
   const [loading, setLoading] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [viewRow, setViewRow] = useState(null);
+  const [deleteRow, setDeleteRow] = useState(null);
   const [editId, setEditId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState({});
@@ -312,13 +331,15 @@ const SupplierMaster = () => {
     }
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this Supplier?')) return;
+  const handleDelete = async () => {
+    const id = deleteRow._id;
+    setDeleteRow(null);
     try {
       await axios.delete(`${url}/${id}`, config);
-      setOpenActionId(null);
       setSelected((prev) => prev.filter((x) => x !== id));
-      fetchData();
+      // If this was the only row on the page, go to the previous page
+      if (rows.length === 1 && page > 1) setPage(page - 1);
+      else fetchData();
     } catch (err) {
       alert(err.response?.data?.message || 'Error deleting record');
     }
@@ -408,7 +429,7 @@ const SupplierMaster = () => {
                       <div ref={actionMenuRef} className="absolute right-6 top-14 text-left w-40 bg-white rounded-lg shadow-lg border border-gray-200 z-50 py-1">
                         <button onClick={() => handleOpenView(row)} className={`${menuItem} text-gray-700`}>View Details</button>
                         <button onClick={() => handleOpenEdit(row)} className={`${menuItem} text-gray-700`}>Edit</button>
-                        <button onClick={() => handleDelete(row._id)} className={`${menuItem} text-red-600`}>Delete</button>
+                        <button onClick={() => { setDeleteRow(row); setOpenActionId(null); }} className={`${menuItem} text-red-600`}>Delete</button>
                       </div>
                     )}
                   </td>
@@ -486,6 +507,10 @@ const SupplierMaster = () => {
       )}
 
       {viewRow && <ViewDetails row={viewRow} onClose={() => setViewRow(null)} />}
+
+      {deleteRow && (
+        <DeleteModal row={deleteRow} onCancel={() => setDeleteRow(null)} onConfirm={handleDelete} />
+      )}
     </div>
   );
 };

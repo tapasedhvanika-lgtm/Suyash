@@ -6,23 +6,20 @@ import BASE_URL from '../../../config/Config';
 const BASE = BASE_URL.replace(/\/(api\/?)?$/, '');
 const API = `${BASE}/api/order-flow/warehouse`;
 const FONT = { fontFamily: 'Roboto, Helvetica, Arial, sans-serif' };
-const TYPES = ['Finished Goods', 'Semi Finished Goods'];
-const EMPTY_FORM = { code: '', name: '', type: '', location: '', status: 'Active' };
+const EMPTY_FORM = { code: '', name: '', location: '', status: 'Active' };
 const FIELDS = [
   { key: 'code', label: 'Warehouse ID *', placeholder: 'e.g., WH-001', upper: true, max: 16 },
   { key: 'name', label: 'Warehouse Name *', placeholder: 'e.g., Main Store', max: 100 },
-  { key: 'type', label: 'Warehouse Type *', options: ['', ...TYPES] },
   { key: 'location', label: 'Location *', placeholder: 'e.g., Satpur MIDC, Nashik', max: 100 },
   { key: 'status', label: 'Status', options: ['Active', 'Inactive'] }
 ];
 
-const validate = ({ code, name, type, location }) => {
+const validate = ({ code, name, location }) => {
   const errors = {};
   if (!code) errors.code = 'Warehouse ID is required';
   else if (!/^[A-Z]{2,5}-[A-Z0-9]{2,10}$/.test(code)) errors.code = 'ID must look like WH-001 or WH-FG02';
   if (!name) errors.name = 'Name is required';
   else if (name.length < 3) errors.name = 'Name must be at least 3 characters';
-  if (!TYPES.includes(type)) errors.type = 'Select a warehouse type';
   if (!location) errors.location = 'Location is required';
   else if (!/^(?=.*[A-Za-z])[A-Za-z0-9 ,./()-]{3,100}$/.test(location)) {
     errors.location = 'Enter at least 3 characters, including letters';
@@ -165,14 +162,10 @@ const WarehouseMaster = () => {
     setShowModal(true);
   };
   const handleOpenEdit = (row) =>
-    openForm({
-      ...Object.fromEntries(Object.keys(EMPTY_FORM).map((k) => [k, row[k] || EMPTY_FORM[k]])),
-      // An old type which is no longer in the list must be selected again
-      type: TYPES.includes(row.type) ? row.type : ''
-    }, row._id);
+    openForm(Object.fromEntries(Object.keys(EMPTY_FORM).map((k) => [k, row[k] || EMPTY_FORM[k]])), row._id);
 
   const handleChange = (field, raw) => {
-    let value = field.upper ? raw.toUpperCase() : raw;
+    const value = field.upper ? raw.toUpperCase() : raw;
     setForm((prev) => ({ ...prev, [field.key]: value }));
     setErrors((prev) => ({ ...prev, [field.key]: undefined }));
   };
@@ -222,7 +215,7 @@ const WarehouseMaster = () => {
         <div className="relative flex-1 max-w-xl">
           <input
             type="text"
-            placeholder="Search by code, name, type, location..."
+            placeholder="Search by code, name, location..."
             aria-label="Search warehouses"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -250,7 +243,7 @@ const WarehouseMaster = () => {
                   onChange={toggleAll} className={checkboxClass}
                 />
               </th>
-              {[['Code', 'w-[14%]'], ['Name', 'w-[21%]'], ['Type', 'w-[20%]'], ['Location', 'w-[21%]'], ['Status', 'w-[12%]']].map(([h, width]) => (
+              {[['Code', 'w-[18%]'], ['Name', 'w-[28%]'], ['Location', 'w-[28%]'], ['Status', 'w-[14%]']].map(([h, width]) => (
                 <th key={h} className={`px-3 py-5 font-bold ${width}`}>{h}</th>
               ))}
               <th className="px-6 py-5 font-bold text-center rounded-tr-xl">Actions</th>
@@ -259,7 +252,7 @@ const WarehouseMaster = () => {
           <tbody>
             {loading || rows.length === 0 ? (
               <tr>
-                <td colSpan={7} className="p-10 text-center text-gray-400">{loading ? 'Loading...' : 'No locations found'}</td>
+                <td colSpan={6} className="p-10 text-center text-gray-400">{loading ? 'Loading...' : 'No locations found'}</td>
               </tr>
             ) : (
               rows.map((row) => (
@@ -273,7 +266,6 @@ const WarehouseMaster = () => {
                   </td>
                   <td className="px-3 py-5 font-bold text-[#151C26]">{row.code}</td>
                   <td className="px-3 py-5 text-[#151C26]">{row.name}</td>
-                  <td className="px-3 py-5 text-[#151C26]">{row.type}</td>
                   <td className="px-3 py-5 text-[#151C26]">{row.location}</td>
                   <td className="px-3 py-5"><span className={statusClass(row.status)}>{row.status}</span></td>
                   <td className="px-6 py-5 text-center relative">
@@ -334,7 +326,7 @@ const WarehouseMaster = () => {
                   <label key={f.key} className="block text-sm font-medium text-gray-700">
                     <span className="block mb-1">{f.label}</span>
                     {f.options ? (
-                      <select {...props}>{f.options.map((o) => <option key={o} value={o}>{o || 'Select type'}</option>)}</select>
+                      <select {...props}>{f.options.map((o) => <option key={o} value={o}>{o}</option>)}</select>
                     ) : (
                       <input {...props} maxLength={f.max} placeholder={f.placeholder} />
                     )}

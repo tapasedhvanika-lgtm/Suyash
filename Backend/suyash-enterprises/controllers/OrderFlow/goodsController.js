@@ -3,6 +3,7 @@ const Goods = require('../../models/OrderFlow/Goods');
 const MaterialIssue = require('../../models/OrderFlow/MaterialIssue');
 const Product = require('../../models/OrderFlow/Product');
 const JobWorkOut = require('../../models/OrderFlow/JobWorkOut');
+const Uom = require('../../models/OrderFlow/Uom'); // apni UOM model file ka path check karein
 
 const Counter =
   mongoose.models.GoodsCounter ||
@@ -40,6 +41,22 @@ async function usedByMaterial(issueIds, excludeId) {
     }
   }
   return used;
+}
+
+// Product Master wali unit hi Goods mein save ho
+async function setUom(doc) {
+  const product = await Product.findById(doc.product).lean();
+  if (!product) throw fail('Product not found');
+
+  const unit = clean(product.uom);
+  const safe = unit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const filter = /^[a-f\d]{24}$/i.test(unit)
+    ? { _id: unit }
+    : { name: new RegExp(`^${safe}$`, 'i') };
+
+  const uom = await Uom.findOne(filter).lean();
+  if (!uom) throw fail(`Unit "${unit}" of ${product.name} is not in UOM Master`);
+  doc.uom = uom._id;
 }
 
 // Product maujood ho aur uski category Goods type se match kare
@@ -137,6 +154,7 @@ exports.list = wrap(async (req, res) => {
 exports.create = wrap(async (req, res) => {
   const data = pick(req.body);
   const doc = new Goods({ ...data, goodsNo: 'TEMP', createdBy: req.user?._id });
+  await setUom(doc);
   await doc.validate();
   await checkItems(data);
 
@@ -156,6 +174,7 @@ exports.update = wrap(async (req, res) => {
   if (doc.status !== 'Draft') throw fail('Only Draft entry can be edited', 409);
 
   doc.set({ ...pick(req.body), updatedBy: req.user?._id });
+  await setUom(doc);
   await doc.validate();
   await checkItems(doc.toObject(), doc._id);
   await doc.save();
@@ -167,6 +186,7 @@ exports.post = wrap(async (req, res) => {
   if (!doc) throw fail('Goods entry not found', 404);
   if (doc.status !== 'Draft') throw fail('Only Draft entry can be posted', 409);
 
+  await setUom(doc);
   await checkItems(doc.toObject(), doc._id);
   doc.set({ status: 'Posted', updatedBy: req.user?._id });
   await doc.save();

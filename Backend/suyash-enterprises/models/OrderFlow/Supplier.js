@@ -5,11 +5,12 @@ const upper = { ...text, uppercase: true };
 
 const supplierSchema = new mongoose.Schema(
   {
+    // Any code format is allowed
     code: {
-      ...upper,
+      ...text,
       required: [true, 'Code is required'],
       unique: true,
-      match: [/^[A-Z]{2,5}-\d{3,}$/, 'Code must look like SUP-001 or JW-001']
+      maxlength: [30, 'Code cannot be more than 30 characters']
     },
     name: {
       ...text,
