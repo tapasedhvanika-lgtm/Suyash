@@ -709,13 +709,13 @@ const ViewDetails = ({ row, onClose }) => (
             ['Version', row.version],
             ['Effective Date', showDate(row.effectiveDate)],
             ['Product Category', row.product?.category],
-            ['BOM Makes (pieces)', row.baseQuantity || 1],
+            ['BOM makes (How many products?)', row.baseQuantity || 1],
             ['Remarks', row.remarks, true]
           ]}
         />
       </Card>
 
-      <Card title={`Raw Materials (${row.components.length})`} badge={<span className="text-xs text-gray-500">Quantity for {row.baseQuantity || 1} piece(s)</span>}>
+      <Card title={`Raw Materials (${row.components.length})`} badge={<span className="text-xs text-gray-500">Quantity to make {row.baseQuantity || 1} product(s)</span>}>
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
             <thead>
@@ -1078,7 +1078,7 @@ export default function BomMaster() {
               </label>
 
               <label className="block text-sm font-medium text-gray-700">
-                <span className="block mb-1">BOM makes (pieces) *</span>
+                <span className="block mb-1">BOM makes (How many products?) *</span>
                 <input inputMode="numeric" maxLength={7} value={form.baseQuantity} onChange={(e) => change('baseQuantity', e.target.value.replace(/\D/g, ''))} className={fieldClass(errors.baseQuantity)} />
                 <ErrorText text={errors.baseQuantity} />
               </label>
@@ -1097,7 +1097,7 @@ export default function BomMaster() {
               </label>
             </div>
 
-            <h3 className={`${sectionClass} mt-6 mb-3`}>Raw materials (quantity needed for {form.baseQuantity || 1} piece(s))</h3>
+            <h3 className={`${sectionClass} mt-6 mb-3`}>Raw materials needed to make {form.baseQuantity || 1} product(s)</h3>
             <div className="hidden sm:grid grid-cols-[2fr_1fr_1fr_40px] gap-3 mb-1 text-xs font-bold uppercase text-gray-500">
               <span>Raw Material *</span><span>Quantity *</span><span>UOM *</span><span />
             </div>
