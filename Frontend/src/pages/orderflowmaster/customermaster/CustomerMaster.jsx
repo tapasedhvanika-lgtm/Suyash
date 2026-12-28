@@ -38,7 +38,7 @@ const EMPTY_FORM = {
 
 const FIELDS = [
   { key: 'code', label: 'Code *', placeholder: 'e.g., CUST-001', upper: true, max: 12, section: 'Basic details' },
-  { key: 'name', label: 'Name *', placeholder: 'e.g., ABC Metals', max: 100 },
+  { key: 'name', label: 'Name *', placeholder: 'e.g., VIVAAN INDUSTRIES', max: 100 },
   { key: 'address', label: 'Address *', placeholder: 'Full address with pincode', textarea: true, wide: true, max: 250 },
   { key: 'pincode', label: 'Pincode', placeholder: 'e.g., 422010', digits: true, max: 6 },
   { key: 'city', label: 'City', placeholder: 'Filled from pincode', max: 60, list: 'city-options' },
@@ -159,7 +159,6 @@ const ViewDetails = ({ row, onClose }) => (
   </Modal>
 );
 
-// onSaved / onClose are passed only when this form is opened from another page (Sales Order)
 const CustomerMaster = ({ onSaved, onClose }) => {
   const [rows, setRows] = useState([]);
   const [search, setSearch] = useState('');

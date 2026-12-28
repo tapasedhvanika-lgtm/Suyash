@@ -12,7 +12,7 @@ const fail = (message, status = 400) => Object.assign(new Error(message), { stat
 const wrap = (fn) => (req, res) =>
   fn(req, res).catch((e) => res.status(e.status || 400).json({ success: false, message: e.message }));
 
-// Already converted quantity, keyed by materialIn + goods
+
 async function convertedQty() {
   const map = {};
   for (const d of await ConvertToFG.find({ status: 'Posted' }).lean()) {
@@ -109,7 +109,7 @@ exports.update = wrap(async (req, res) => {
   res.json({ success: true, data: doc });
 });
 
-// One posting at a time per Material In (single Node server)
+
 const busy = new Set();
 
 exports.post = wrap(async (req, res) => {
