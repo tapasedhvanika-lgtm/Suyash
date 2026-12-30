@@ -226,7 +226,7 @@ const sameName = (name) => new RegExp(`^${escapeRegex(name)}$`, 'i');
 
 const checkProcessType = async (body, id) => {
   const old = id ? await ProcessType.findById(id).lean() : null;
-  if (id && !old) return; // update() replies with "Record not found"
+  if (id && !old) return; 
 
   if (!id || body.name !== undefined) {
     const name = String(body.name ?? '').trim().replace(/\s+/g, ' ');

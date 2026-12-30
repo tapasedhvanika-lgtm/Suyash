@@ -37,7 +37,7 @@ const EMPTY_FORM = {
 };
 
 const FIELDS = [
-  { key: 'code', label: 'Code *', placeholder: 'e.g., CUST-001', upper: true, max: 12, section: 'Basic details' },
+ { key: 'code', label: 'Code *', placeholder: 'e.g., CUST-001', max: 30, section: 'Basic details' },
   { key: 'name', label: 'Name *', placeholder: 'e.g., VIVAAN INDUSTRIES', max: 100 },
   { key: 'address', label: 'Address *', placeholder: 'Full address with pincode', textarea: true, wide: true, max: 250 },
   { key: 'pincode', label: 'Pincode', placeholder: 'e.g., 422010', digits: true, max: 6 },
@@ -61,8 +61,7 @@ const FIELDS = [
 ];
 
 // [pattern, message]; empty optional fields are skipped
-const RULES = {
-  code: [/^[A-Z]{2,5}-\d{3,}$/, 'Code must look like CUST-001'],
+  const RULES = {code: [/./, ''],
   name: [/^.{3,100}$/, 'Name must be at least 3 characters'],
   address: [/^[\s\S]{10,250}$/, 'Enter the full address (at least 10 characters)'],
   pincode: [/^[1-9]\d{5}$/, 'Pincode must be 6 digits'],

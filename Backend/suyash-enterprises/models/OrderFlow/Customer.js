@@ -7,10 +7,10 @@ const userRef = { type: mongoose.Schema.Types.ObjectId, ref: 'User' };
 const customerSchema = new mongoose.Schema(
   {
     code: {
-      ...upper,
+      ...text,
       required: [true, 'Code is required'],
       unique: true,
-      match: [/^[A-Z]{2,5}-\d{3,}$/, 'Code must look like CUST-001']
+      maxlength: [30, 'Code cannot be more than 30 characters']
     },
     name: {
       ...text,
