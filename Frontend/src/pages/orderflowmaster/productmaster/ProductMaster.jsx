@@ -81,7 +81,7 @@ function ViewDetails({ title, heading, fields, row, onClose }) {
 
 const API = `${BASE_URL}/api/order-flow/product`;
 const UOM_API = `${BASE_URL}/api/order-flow/uom`;
-const EMPTY = { code: '', name: '', category: '', uom: '', status: 'Active', description: '' };
+const EMPTY = { code: '', name: '', category: '', uom: '', openingStock: '', status: 'Active', description: '' };
 const CATEGORY = { FG: 'Finished Good', SFG: 'Semi Finished Good' };
 const errorText = (err) =>
   (err.response?.data?.message || err.message).replace(/^.*?[Vv]alidation failed: /, '');
@@ -92,6 +92,7 @@ const validate = (d) => {
   if (d.name.length < 2 || d.name.length > 100) e.name = 'Name must be 2 to 100 characters';
   if (!d.category) e.category = 'Select a category';
   if (!d.uom) e.uom = 'Select a unit';
+  if (!/^(\d+(\.\d{1,3})?)?$/.test(d.openingStock)) e.openingStock = 'Enter 0 or more, with at most 3 decimals';
   if (d.description.length > 250) e.description = 'Use at most 250 characters';
   return e;
 };
@@ -101,6 +102,7 @@ const VIEW_FIELDS = [
   { key: 'name', label: 'Product Name' },
   { key: 'category', label: 'Category' },
   { key: 'uom', label: 'Unit of Measure' },
+  { key: 'openingStock', label: 'Opening Stock' },
   { key: 'description', label: 'Description', wide: true }
 ];
 const control = 'w-full h-[42px] border rounded-lg px-3 text-sm bg-white focus:outline-none focus:border-[#0A5C60]';
@@ -176,7 +178,8 @@ const ProductMaster = () => {
   const open = (mode, row) => {
     setErrors({});
     setSaveError('');
-    setForm(row ? Object.fromEntries(Object.keys(EMPTY).map((k) => [k, row[k] || EMPTY[k]])) : EMPTY);
+    // ?? keeps a saved 0; String() because the form works with text
+    setForm(row ? Object.fromEntries(Object.keys(EMPTY).map((k) => [k, String(row[k] ?? EMPTY[k])])) : EMPTY);
     setEditId(row?._id || null);
     setModal(mode);
   };
@@ -188,6 +191,7 @@ const ProductMaster = () => {
     setErrors(found);
     setSaveError('');
     if (Object.keys(found).length) return;
+    data.openingStock = Number(data.openingStock || 0);
     setSaving(true);
     try {
       if (editId) await axios.put(`${API}/${editId}`, data, authConfig());
@@ -263,20 +267,20 @@ const ProductMaster = () => {
       </div>
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
-        <table className="w-full text-sm text-left" style={{ minWidth: 800 }}>
+        <table className="w-full text-sm text-left" style={{ minWidth: 900 }}>
           <thead>
             <tr className="bg-[#063C3F] text-white">
               <th className="px-6 py-5 w-16">
                 <input type="checkbox" aria-label="Select all" className={check} checked={allChecked} onChange={toggleAll}
                   ref={(el) => { if (el) el.indeterminate = selected.length > 0 && !allChecked; }} />
               </th>
-              {[['Code', 'w-[15%]'], ['Name', 'w-[23%]'], ['Category', 'w-[19%]'], ['UOM', 'w-[13%]'], ['Status', 'w-[13%]']].map(([h, width]) => <th key={h} className={`px-3 py-5 ${width}`}>{h}</th>)}
+              {[['Code', 'w-[12%]'], ['Name', 'w-[22%]'], ['Category', 'w-[17%]'], ['UOM', 'w-[11%]'], ['Opening Stock', 'w-[13%]'], ['Status', 'w-[10%]']].map(([h, width]) => <th key={h} className={`px-3 py-5 ${width}`}>{h}</th>)}
               <th className="px-6 py-5 w-[11%] text-center">Actions</th>
             </tr>
           </thead>
           <tbody>
             {!rows.length ? (
-              <tr><td colSpan={7} className="p-10 text-center text-gray-400">No products found</td></tr>
+              <tr><td colSpan={8} className="p-10 text-center text-gray-400">No products found</td></tr>
             ) : rows.map((row) => (
               <tr key={row._id} className="border-b border-gray-200 hover:bg-gray-50">
                 <td className="px-6 py-5">
@@ -294,6 +298,7 @@ const ProductMaster = () => {
                   </span>
                 </td>
                 <td className="px-3 py-5">{row.uom || '-'}</td>
+                <td className="px-3 py-5">{row.openingStock ?? 0}</td>
                 <td className="px-3 py-5">{badge(row.status)}</td>
                 <td className="px-6 py-5 text-center">
                   <ActionMenu onView={() => open('view', row)} onEdit={() => open('edit', row)} onDelete={() => askDelete([row])} />
@@ -319,7 +324,8 @@ const ProductMaster = () => {
 
       {view && (
         <ViewDetails title="Product Details" heading="Basic Information" fields={VIEW_FIELDS}
-          row={{ ...form, category: CATEGORY[form.category] }} onClose={() => setModal(null)} />
+          row={{ ...form, category: CATEGORY[form.category] }}
+          onClose={() => setModal(null)} />
       )}
 
       {modal && !view && (
@@ -331,6 +337,7 @@ const ProductMaster = () => {
               <Field label="Product Name *" error={errors.name}>{input('name', { placeholder: 'e.g., Valve A', maxLength: 100 })}</Field>
               <Field label="Category *" error={errors.category}>{select('category', Object.entries(CATEGORY))}</Field>
               <Field label="Unit of Measure *" error={errors.uom}>{select('uom', unitList.map((u) => [u, u]))}</Field>
+              <Field label="Opening Stock" error={errors.openingStock}>{input('openingStock', { type: 'number', min: 0, step: 'any', placeholder: '0' })}</Field>
               <Field label="Description" error={errors.description} wide>
                 <textarea rows="3" maxLength={250} placeholder="Enter description" value={form.description} onChange={set('description')}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#0A5C60]" />
@@ -367,6 +374,14 @@ const ProductMaster = () => {
 };
 
 export default ProductMaster;
+
+
+
+
+
+
+
+
 
 
 
@@ -462,7 +477,6 @@ export default ProductMaster;
 // const validate = (d) => {
 //   const e = {};
 //   if (!d.code) e.code = 'Product code is required';
-//   else if (!/^PRD-\d{3,}$/.test(d.code)) e.code = 'Code must look like PRD-001';
 //   if (d.name.length < 2 || d.name.length > 100) e.name = 'Name must be 2 to 100 characters';
 //   if (!d.category) e.category = 'Select a category';
 //   if (!d.uom) e.uom = 'Select a unit';
@@ -600,7 +614,7 @@ export default ProductMaster;
 //     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
 //   const set = (key) => (e) => {
-//     const value = key === 'code' ? e.target.value.toUpperCase() : e.target.value;
+//     const { value } = e.target;
 //     setForm((f) => ({ ...f, [key]: value }));
 //     setErrors((prev) => ({ ...prev, [key]: undefined }));
 //   };
@@ -741,3 +755,5 @@ export default ProductMaster;
 // };
 
 // export default ProductMaster;
+
+

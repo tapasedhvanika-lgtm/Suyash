@@ -82,12 +82,13 @@ function ViewDetails({ title, heading, fields, row, onClose }) {
 
 const ROOT = `${BASE_URL}/api/order-flow`;
 const API = `${ROOT}/raw-material`;
-const EMPTY = { code: '', name: '', category: '', uom: '', description: '', status: 'Active', stockTracking: true };
+const EMPTY = { code: '', name: '', category: '', uom: '', openingStock: '', description: '', status: 'Active', stockTracking: true };
 const FIELDS = [
   { key: 'code', label: 'Code' },
   { key: 'name', label: 'Name' },
   { key: 'category', label: 'Category' },
   { key: 'uom', label: 'Unit of Measure' },
+  { key: 'openingStock', label: 'Opening Stock' },
   { key: 'stockTracking', label: 'Stock Tracking' },
   { key: 'description', label: 'Description', wide: true }
 ];
@@ -100,6 +101,7 @@ const validate = (d) => {
   if (d.name.length < 2) e.name = 'Enter at least 2 characters';
   if (d.category.length < 2) e.category = 'Enter at least 2 characters';
   if (!d.uom) e.uom = 'Select a unit of measure';
+  if (!/^(\d+(\.\d{1,3})?)?$/.test(String(d.openingStock))) e.openingStock = 'Enter 0 or more, with at most 3 decimals';
   if (d.description.length > 250) e.description = 'Use at most 250 characters';
   return e;
 };
@@ -185,6 +187,7 @@ export default function RawMaterialMaster() {
     setErrors(found);
     setSaveError('');
     if (Object.keys(found).length) return;
+    data.openingStock = Number(data.openingStock || 0);
     setSaving(true);
     try {
       if (form._id) await axios.put(`${API}/${form._id}`, data, authConfig());
@@ -255,13 +258,13 @@ export default function RawMaterialMaster() {
                   ref={(el) => { if (el) el.indeterminate = selected.length > 0 && !allSelected; }}
                   onChange={() => setSelected(allSelected ? [] : result.data.map((r) => r._id))} />
               </th>
-              {['Code', 'Name', 'Category', 'UOM', 'Stock Tracking', 'Status'].map((h) => <th key={h} className="px-3 py-5">{h}</th>)}
+              {['Code', 'Name', 'Category', 'UOM', 'Opening Stock', 'Stock Tracking', 'Status'].map((h) => <th key={h} className="px-3 py-5">{h}</th>)}
               <th className="px-6 py-5 text-center">Actions</th>
             </tr>
           </thead>
           <tbody>
             {loading || !result.data.length ? (
-              <tr><td colSpan={8} className="p-10 text-center text-gray-400">{loading ? 'Loading...' : 'No records found'}</td></tr>
+              <tr><td colSpan={9} className="p-10 text-center text-gray-400">{loading ? 'Loading...' : 'No records found'}</td></tr>
             ) : result.data.map((row) => (
               <tr key={row._id} className="border-b border-gray-200 hover:bg-gray-50">
                 <td className="px-6 py-5">
@@ -272,6 +275,7 @@ export default function RawMaterialMaster() {
                 <td className="px-3 py-5 break-words">{row.name}</td>
                 <td className="px-3 py-5">{row.category || '-'}</td>
                 <td className="px-3 py-5">{row.uom || '-'}</td>
+                <td className="px-3 py-5">{row.openingStock ?? 0}</td>
                 <td className="px-3 py-5">{row.stockTracking ? 'Yes' : 'No'}</td>
                 <td className="px-3 py-5">{badge(row.status)}</td>
                 <td className="px-6 py-5 text-center">
@@ -298,7 +302,7 @@ export default function RawMaterialMaster() {
 
       {view && (
         <ViewDetails title="Raw Material Details" heading="Basic Information" fields={FIELDS}
-          row={{ ...view, stockTracking: view.stockTracking ? 'Yes' : 'No' }} onClose={() => setView(null)} />
+          row={{ ...view, openingStock: view.openingStock ?? 0, stockTracking: view.stockTracking ? 'Yes' : 'No' }} onClose={() => setView(null)} />
       )}
 
       {form && (
@@ -315,6 +319,7 @@ export default function RawMaterialMaster() {
                   {options.map((u) => <option key={u}>{u}</option>)}
                 </select>
               </Field>
+              <Field label="Opening Stock" error={errors.openingStock}>{input('openingStock', { type: 'number', min: 0, step: 'any', placeholder: '0' })}</Field>
               <Field label="Description" error={errors.description} wide>
                 <textarea rows="3" maxLength={250} value={form.description} onChange={(e) => change('description', e.target.value)}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#0A5C60]" />
@@ -355,6 +360,7 @@ export default function RawMaterialMaster() {
     </div>
   );
 }
+
 
 
 
@@ -457,7 +463,7 @@ export default function RawMaterialMaster() {
 
 // const validate = (d) => {
 //   const e = {};
-//   if (!/^[A-Z]{2,5}-\d{3,}$/.test(d.code)) e.code = 'Code must look like RM-001';
+//   if (!d.code) e.code = 'Code is required';
 //   if (d.name.length < 2) e.name = 'Enter at least 2 characters';
 //   if (d.category.length < 2) e.category = 'Enter at least 2 characters';
 //   if (!d.uom) e.uom = 'Select a unit of measure';
@@ -580,7 +586,7 @@ export default function RawMaterialMaster() {
 //   const allSelected = result.data.length > 0 && selected.length === result.data.length;
 //   const options = form?.uom && !uoms.includes(form.uom) ? [...uoms, form.uom] : uoms;
 //   const input = (key, props) => (
-//     <input {...props} value={form[key]} onChange={(e) => change(key, key === 'code' ? e.target.value.toUpperCase() : e.target.value)}
+//     <input {...props} value={form[key]} onChange={(e) => change(key, e.target.value)}
 //       className={`${control} ${errors[key] ? 'border-red-500' : 'border-gray-300'}`} />
 //   );
 
@@ -716,3 +722,7 @@ export default function RawMaterialMaster() {
 //     </div>
 //   );
 // }
+
+
+
+

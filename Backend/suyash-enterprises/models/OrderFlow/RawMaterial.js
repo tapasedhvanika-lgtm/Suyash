@@ -21,6 +21,7 @@ const rawMaterialSchema = new mongoose.Schema(
     description: { type: String, trim: true, default: '', maxlength: [250, 'Description can be at most 250 characters'] },
     uom: { type: String, required: [true, 'Unit of measure is required'], trim: true },
     category: text('Category', 2, 50),
+    openingStock: { type: Number, default: 0, min: [0, 'Opening stock cannot be negative'] },
     stockTracking: { type: Boolean, default: true },
     status: { type: String, enum: ['Active', 'Inactive'], default: 'Active' },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
@@ -35,8 +36,6 @@ rawMaterialSchema.index({ createdAt: -1 });
 module.exports =
   mongoose.models.OrderFlowRawMaterial ||
   mongoose.model('OrderFlowRawMaterial', rawMaterialSchema, 'orderflow_rawmaterials');
-
-
 
 
 // // Backend/suyash-enterprises/models/OrderFlow/RawMaterial.js
@@ -56,9 +55,7 @@ module.exports =
 //       type: String,
 //       required: [true, 'Code is required'],
 //       unique: true,
-//       uppercase: true,
-//       trim: true,
-//       match: [/^[A-Z]{2,5}-\d{3,}$/, 'Code must look like RM-001']
+//       trim: true
 //     },
 //     name: text('Name', 2, 100),
 //     description: { type: String, trim: true, default: '', maxlength: [250, 'Description can be at most 250 characters'] },
@@ -78,3 +75,5 @@ module.exports =
 // module.exports =
 //   mongoose.models.OrderFlowRawMaterial ||
 //   mongoose.model('OrderFlowRawMaterial', rawMaterialSchema, 'orderflow_rawmaterials');
+
+
