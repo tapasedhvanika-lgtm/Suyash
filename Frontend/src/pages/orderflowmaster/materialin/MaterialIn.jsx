@@ -62,7 +62,7 @@ const companyBlock = (title, withEmail) => `
   ${withEmail ? `e-mail : ${COMPANY.email}<br>` : ''}
   GSTIN/UIN: ${COMPANY.gstin}<br>State Name : ${COMPANY.state}`;
 
-// party = { name, address, gstin, state }
+
 const partyBlock = (title, p = {}) => `
   <div>${title}</div><b>${esc(p.name)}</b><br>
   ${p.address ? `${esc(p.address)}<br>` : ''}
